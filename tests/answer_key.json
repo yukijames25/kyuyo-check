@@ -1,0 +1,480 @@
+{
+  "company": "株式会社みなと商会（架空）",
+  "pref": "大阪",
+  "year": 2026,
+  "timing": "next",
+  "files": {
+    "payroll_2026-03.csv": {
+      "month": 3,
+      "rows": [
+        {
+          "row": 2,
+          "no": 1,
+          "name": "高瀬 誠",
+          "planted": {
+            "id": "E13",
+            "what": "厚生年金を上限（650,000円）でなく 710,000円で計算",
+            "item": [
+              "厚生年金"
+            ],
+            "codes": [
+              "PENSION_RANGE"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 3,
+          "no": 2,
+          "name": "森川 恵",
+          "planted": {
+            "id": "E5",
+            "what": "扶養人数 3人を無視して所得税を計算",
+            "item": [
+              "所得税"
+            ],
+            "codes": [
+              "TAX_DEPENDENTS"
+            ],
+            "severity": "WARN"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 4,
+          "no": 3,
+          "name": "西田 拓也",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 5,
+          "no": 4,
+          "name": "岡本 直子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 6,
+          "no": 5,
+          "name": "石原 豊",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 7,
+          "no": 6,
+          "name": "松井 和子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 8,
+          "no": 7,
+          "name": "藤原 翔",
+          "planted": {
+            "id": "E1",
+            "what": "等級ちがい（標準報酬月額 240,000円の人を 220,000円で計算）",
+            "item": [
+              "健康保険",
+              "厚生年金"
+            ],
+            "codes": [
+              "WRONG_GRADE"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 9,
+          "no": 8,
+          "name": "小野 美咲",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 10,
+          "no": 9,
+          "name": "川口 健一",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 11,
+          "no": 10,
+          "name": "平野 さくら",
+          "planted": null,
+          "expectedWarn": "STALE_GRADE"
+        },
+        {
+          "row": 12,
+          "no": 11,
+          "name": "吉村 京子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 13,
+          "no": 12,
+          "name": "中島 優太",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 14,
+          "no": 13,
+          "name": "上田 節子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 15,
+          "no": 14,
+          "name": "大西 正夫",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 16,
+          "no": 15,
+          "name": "村上 大輔",
+          "planted": null,
+          "expectedWarn": null
+        }
+      ]
+    },
+    "payroll_2026-04.csv": {
+      "month": 4,
+      "rows": [
+        {
+          "row": 2,
+          "no": 1,
+          "name": "高瀬 誠",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 3,
+          "no": 2,
+          "name": "森川 恵",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 4,
+          "no": 3,
+          "name": "西田 拓也",
+          "planted": {
+            "id": "E4",
+            "what": "40歳になったのに介護保険料を引いていない（4/1 生まれ。3月分から）",
+            "item": [
+              "健康保険",
+              "介護保険"
+            ],
+            "codes": [
+              "CARE_MISSING"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 5,
+          "no": 4,
+          "name": "岡本 直子",
+          "planted": {
+            "id": "E3",
+            "what": "39歳から介護保険料を引いた（4/15 生まれ。40歳に達するのは4月分から）",
+            "item": [
+              "介護保険"
+            ],
+            "codes": [
+              "CARE_NOT_ELIGIBLE"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 6,
+          "no": 5,
+          "name": "石原 豊",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 7,
+          "no": 6,
+          "name": "松井 和子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 8,
+          "no": 7,
+          "name": "藤原 翔",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 9,
+          "no": 8,
+          "name": "小野 美咲",
+          "planted": {
+            "id": "E2",
+            "what": "古い料率（3月分から 10.13% なのに、令和7年度の 10.24% のまま）",
+            "item": [
+              "健康保険"
+            ],
+            "codes": [
+              "OLD_RATE"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 10,
+          "no": 9,
+          "name": "川口 健一",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 11,
+          "no": 10,
+          "name": "平野 さくら",
+          "planted": null,
+          "expectedWarn": "STALE_GRADE"
+        },
+        {
+          "row": 12,
+          "no": 11,
+          "name": "吉村 京子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 13,
+          "no": 12,
+          "name": "中島 優太",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 14,
+          "no": 13,
+          "name": "上田 節子",
+          "planted": {
+            "id": "E7",
+            "what": "端数の向き（7,597.5円を切り上げて 7,598円）",
+            "item": [
+              "健康保険"
+            ],
+            "codes": [
+              "ROUNDING"
+            ],
+            "severity": "WARN"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 15,
+          "no": 14,
+          "name": "大西 正夫",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 16,
+          "no": 15,
+          "name": "村上 大輔",
+          "planted": {
+            "id": "E9",
+            "what": "差引支給額の計算ちがい（1,000円少ない）",
+            "item": [
+              "差引支給額"
+            ],
+            "codes": [
+              "NET"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        }
+      ]
+    },
+    "payroll_2026-05.csv": {
+      "month": 5,
+      "rows": [
+        {
+          "row": 2,
+          "no": 1,
+          "name": "高瀬 誠",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 3,
+          "no": 2,
+          "name": "森川 恵",
+          "planted": {
+            "id": "E12",
+            "what": "雇用保険が前年度の率（5.5/1,000）のまま",
+            "item": [
+              "雇用保険"
+            ],
+            "codes": [
+              "OLD_RATE"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 4,
+          "no": 3,
+          "name": "西田 拓也",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 5,
+          "no": 4,
+          "name": "岡本 直子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 6,
+          "no": 5,
+          "name": "石原 豊",
+          "planted": {
+            "id": "E14",
+            "what": "65歳になったのに介護保険料を引き続けている（4/1 生まれ。3月分から不要）",
+            "item": [
+              "介護保険"
+            ],
+            "codes": [
+              "CARE_NOT_ELIGIBLE"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 7,
+          "no": 6,
+          "name": "松井 和子",
+          "planted": {
+            "id": "E10",
+            "what": "所得税のセルが全角数字",
+            "item": [
+              "入力"
+            ],
+            "codes": [
+              "FULLWIDTH"
+            ],
+            "severity": "WARN"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 8,
+          "no": 7,
+          "name": "藤原 翔",
+          "planted": {
+            "id": "E6",
+            "what": "非課税の通勤手当に所得税をかけた",
+            "item": [
+              "所得税"
+            ],
+            "codes": [
+              "TAX_COMMUTE"
+            ],
+            "severity": "WARN"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 9,
+          "no": 8,
+          "name": "小野 美咲",
+          "planted": {
+            "id": "E11",
+            "what": "子ども・子育て支援金（4月分から）を引いていない",
+            "item": [
+              "子ども・子育て支援金"
+            ],
+            "codes": [
+              "SUPPORT_MISSING"
+            ],
+            "severity": "WARN"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 10,
+          "no": 9,
+          "name": "川口 健一",
+          "planted": {
+            "id": "E8",
+            "what": "雇用保険を事業主負担の率（8.5/1,000）で引いた",
+            "item": [
+              "雇用保険"
+            ],
+            "codes": [
+              "EMPLOYER_RATE"
+            ],
+            "severity": "ERROR"
+          },
+          "expectedWarn": null
+        },
+        {
+          "row": 11,
+          "no": 10,
+          "name": "平野 さくら",
+          "planted": null,
+          "expectedWarn": "STALE_GRADE"
+        },
+        {
+          "row": 12,
+          "no": 11,
+          "name": "吉村 京子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 13,
+          "no": 12,
+          "name": "中島 優太",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 14,
+          "no": 13,
+          "name": "上田 節子",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 15,
+          "no": 14,
+          "name": "大西 正夫",
+          "planted": null,
+          "expectedWarn": null
+        },
+        {
+          "row": 16,
+          "no": 15,
+          "name": "村上 大輔",
+          "planted": null,
+          "expectedWarn": null
+        }
+      ]
+    }
+  }
+}

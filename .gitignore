@@ -1,0 +1,5 @@
+kyuyo-check-結果/
+tests/.tmp-*/
+node_modules/
+local/
+out/

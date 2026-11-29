@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>kyuyo-check 給与明細の検算</title>
+<!-- このファイルは tools/build.mjs が ui/app.html と core/*.js から作ります。直接編集しないでください。 -->
+<style>
+  :root { --bg:#fbfaf6; --card:#fff; --ink:#1d2327; --sub:#5f6a70; --line:#dcd8ce; --accent:#2f6f9f; --ok:#2f8f6b; --okbg:#e6f4ee;
+    --diff:#c0392b; --diffbg:#fbe9e7; --conf:#a66a00; --confbg:#fdf3dc; --skip:#7a8288; --skipbg:#eef0f1; --input:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg:#16191b; --card:#1f2326; --ink:#e8eaeb; --sub:#a3abb0; --line:#353b3f; --accent:#7fb3dc; --ok:#5cc59b; --okbg:#173328;
+      --diff:#ff8a7a; --diffbg:#3a1f1b; --conf:#f0b552; --confbg:#3a2e14; --skip:#a3abb0; --skipbg:#2a2f32; --input:#16191b; }
+  }
+  :root[data-theme="dark"] { --bg:#16191b; --card:#1f2326; --ink:#e8eaeb; --sub:#a3abb0; --line:#353b3f; --accent:#7fb3dc; --ok:#5cc59b; --okbg:#173328;
+    --diff:#ff8a7a; --diffbg:#3a1f1b; --conf:#f0b552; --confbg:#3a2e14; --skip:#a3abb0; --skipbg:#2a2f32; --input:#16191b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Noto Sans JP","Yu Gothic UI","Hiragino Sans",sans-serif; line-height:1.6; }
+  .wrap { max-width:1080px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:26px; margin:4px 0 2px; letter-spacing:-0.01em; }
+  h1 small { font-size:15px; color:var(--sub); font-weight:600; margin-left:8px; }
+  .lead { color:var(--sub); margin:0 0 12px; }
+  .notice { border:1px solid var(--line); background:var(--card); border-left:5px solid var(--conf); border-radius:8px; padding:10px 14px; font-size:14px; margin:12px 0 18px; }
+  .grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: minmax(0,1fr); } }
+  fieldset { border:1px solid var(--line); background:var(--card); border-radius:10px; margin:0 0 14px; padding:10px 14px 14px; min-width:0; }
+  legend { font-weight:800; padding:0 6px; }
+  .row { display:grid; grid-template-columns: 11em minmax(0,1fr); gap:8px; align-items:center; margin:6px 0; }
+  @media (max-width: 480px) { .row { grid-template-columns: minmax(0,1fr); gap:2px; } }
+  label { font-size:14px; }
+  .hint { font-size:12px; color:var(--sub); }
+  input, select { width:100%; font:inherit; font-size:15px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--input); color:var(--ink); }
+  input { min-width:0; }
+  input[type=radio] { width:auto; }
+  .radios { display:flex; gap:14px; flex-wrap:wrap; }
+  .radios label { display:flex; gap:4px; align-items:center; }
+  .allow { display:grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr) 2.2em; gap:6px; margin:6px 0; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  button { font:inherit; font-size:15px; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:800; }
+  button.small { padding:2px 6px; font-size:13px; }
+  .summary { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 12px; }
+  .pill { border-radius:999px; padding:3px 12px; font-weight:800; font-size:14px; }
+  .s-ok { color:var(--ok); background:var(--okbg); } .s-diff { color:var(--diff); background:var(--diffbg); }
+  .s-confirm { color:var(--conf); background:var(--confbg); } .s-skip { color:var(--skip); background:var(--skipbg); }
+  .check { border:1px solid var(--line); background:var(--card); border-radius:10px; padding:10px 14px; margin:0 0 10px; }
+  .check.diff { border-left:5px solid var(--diff); } .check.confirm { border-left:5px solid var(--conf); }
+  .check.ok { border-left:5px solid var(--ok); } .check.skip { border-left:5px solid var(--line); }
+  .check h3 { margin:0; font-size:16px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .badge { font-size:12px; border-radius:4px; padding:1px 6px; font-weight:800; }
+  .approx { border:1px dashed var(--conf); color:var(--conf); font-size:12px; border-radius:4px; padding:0 6px; font-weight:700; }
+  .msg { margin:6px 0; font-size:14.5px; }
+  .nums { font-size:13px; color:var(--sub); }
+  details { margin-top:4px; font-size:13px; }
+  summary { cursor:pointer; color:var(--accent); }
+  .formula { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:6px 0; word-break:break-all; }
+  .src { margin:4px 0; padding-left:18px; } .src li { margin:2px 0; word-break:break-all; }
+  a { color:var(--accent); }
+  .asks { border:2px solid var(--conf); border-radius:10px; padding:10px 14px; background:var(--card); margin:0 0 14px; }
+  .asks h2 { font-size:16px; margin:0 0 6px; }
+  .asks ol { margin:0; padding-left:20px; font-size:14px; }
+  textarea { width:100%; min-height:7em; font:inherit; font-size:13px; border:1px solid var(--line); border-radius:6px; background:var(--input); color:var(--ink); padding:6px; }
+  .empty { color:var(--sub); border:1px dashed var(--line); border-radius:10px; padding:20px; text-align:center; }
+  footer { margin-top:30px; font-size:12.5px; color:var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>kyuyo-check<small>給与明細の検算</small></h1>
+  <p class="lead">給与明細の数字を入れると、最低賃金・割増率・社会保険料率・所得税の算式と突き合わせます。</p>
+  <div class="notice">
+    <b>これは目安です。</b>法的な判断や、正しい金額の確定はしません。気になる点は、まず会社（給与担当）に確認してください。
+    入れた数字は<b>この画面の中だけ</b>で計算します。通信も保存もしません（閉じると消えます）。データの確認日: <span id="checked"></span>
+  </div>
+
+  <div class="grid">
+    <form id="f" autocomplete="off" onsubmit="return false">
+      <fieldset>
+        <legend>1. 基本</legend>
+        <div class="row"><label for="prefecture">働く都道府県</label><select id="prefecture"></select></div>
+        <div class="row"><label for="periodStart">働いた期間</label><div style="display:flex;gap:6px;align-items:center"><input id="periodStart" type="date"><span>〜</span><input id="periodEnd" type="date"></div></div>
+        <div class="row"><label for="payDate">支給日</label><input id="payDate" type="date"></div>
+        <div class="row"><span>給与の形</span><div class="radios">
+          <label><input type="radio" name="wageType" value="hourly" checked>時給</label>
+          <label><input type="radio" name="wageType" value="daily">日給</label>
+          <label><input type="radio" name="wageType" value="monthly">月給</label></div></div>
+        <div class="row w-hourly"><label for="hourlyWage">時給（円）</label><input id="hourlyWage" inputmode="decimal"></div>
+        <div class="row w-daily"><label for="dailyWage">日給（円）</label><input id="dailyWage" inputmode="decimal"></div>
+        <div class="row w-daily"><label for="dailyHours">1日の所定労働時間</label><input id="dailyHours" inputmode="decimal"></div>
+        <div class="row w-monthly"><label for="monthlyWage">月給（基本給、円）</label><input id="monthlyWage" inputmode="decimal"></div>
+        <div class="row w-monthly"><label for="monthlyAvgHours">1か月平均所定労働時間</label><div><input id="monthlyAvgHours" inputmode="decimal"><div class="hint">就業規則や雇用契約書にあることが多い。例: 年間の所定労働日 240 日 × 8 時間 ÷ 12 = 160</div></div></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>2. 時間（明細の勤怠欄）</legend>
+        <div class="row"><label for="h_regular">所定内の時間</label><input id="h_regular" inputmode="decimal"></div>
+        <div class="row"><label for="h_overtime">法定時間外の時間</label><div><input id="h_overtime" inputmode="decimal"><div class="hint">1日8時間・週40時間を超えた分。会社の所定時間を超えただけの分は含めない</div></div></div>
+        <div class="row"><label for="h_lateNight">深夜の時間</label><div><input id="h_lateNight" inputmode="decimal"><div class="hint">午後10時〜午前5時に働いた時間</div></div></div>
+        <div class="row"><label for="h_holiday">法定休日の時間</label><div><input id="h_holiday" inputmode="decimal"><div class="hint">週1日の法定休日に働いた時間</div></div></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>3. 支給</legend>
+        <div class="row"><label for="p_base">基本給（円）</label><div><input id="p_base" inputmode="decimal"><div class="hint">時給で空欄なら 時給 × 所定内の時間</div></div></div>
+        <div class="row"><label for="p_overtime">残業手当</label><input id="p_overtime" inputmode="decimal"></div>
+        <div class="row"><label for="p_lateNight">深夜手当</label><div><input id="p_lateNight" inputmode="decimal"><div class="hint">割増分（25%）だけの額として見ます</div></div></div>
+        <div class="row"><label for="p_holiday">休日手当</label><input id="p_holiday" inputmode="decimal"></div>
+        <div><span style="font-size:14px">手当（名前・額・種類）</span>
+          <div id="allowances"></div>
+          <button type="button" class="small" id="addAllow">＋ 手当を足す</button>
+        </div>
+        <div class="row"><label for="p_other">その他の支給</label><input id="p_other" inputmode="decimal"></div>
+        <div class="row"><label for="grossReported">総支給額（明細の記載）</label><input id="grossReported" inputmode="decimal"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>4. 控除</legend>
+        <div class="row"><label for="d_health">健康保険</label><div><input id="d_health" inputmode="decimal"><div class="hint">介護保険・支援金が同じ欄なら、ここに合計を入れて下は空欄</div></div></div>
+        <div class="row"><label for="d_care">介護保険</label><input id="d_care" inputmode="decimal"></div>
+        <div class="row"><label for="d_childSupport">子ども・子育て支援金</label><input id="d_childSupport" inputmode="decimal"></div>
+        <div class="row"><label for="d_pension">厚生年金</label><input id="d_pension" inputmode="decimal"></div>
+        <div class="row"><label for="d_employment">雇用保険</label><input id="d_employment" inputmode="decimal"></div>
+        <div class="row"><label for="d_incomeTax">所得税</label><input id="d_incomeTax" inputmode="decimal"></div>
+        <div class="row"><label for="d_residentTax">住民税</label><input id="d_residentTax" inputmode="decimal"></div>
+        <div class="row"><label for="d_other">その他の控除</label><input id="d_other" inputmode="decimal"></div>
+        <div class="row"><label for="netReported">差引支給額（明細の記載）</label><input id="netReported" inputmode="decimal"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>5. 自分のこと</legend>
+        <div class="row"><label for="age">年齢</label><input id="age" inputmode="numeric"></div>
+        <div class="row"><label for="insurer">健康保険</label><select id="insurer">
+          <option value="kyoukai">協会けんぽ</option><option value="kumiai">健康保険組合</option><option value="none">入っていない</option></select></div>
+        <div class="row"><label for="standardMonthly">標準報酬月額</label><div><input id="standardMonthly" inputmode="decimal"><div class="hint">明細や「標準報酬決定通知」にあれば。空欄なら今月の総支給から見当を付けます（近似）</div></div></div>
+        <div class="row"><label for="dependents">扶養の人数（税）</label><input id="dependents" inputmode="numeric"></div>
+        <div class="row"><label for="taxColumn">所得税の欄</label><select id="taxColumn">
+          <option value="kou">甲欄（扶養控除等申告書を出している）</option><option value="otsu">乙欄（出していない・2か所目）</option></select></div>
+        <div class="row"><label for="business">事業の種類</label><select id="business">
+          <option value="general">一般の事業</option><option value="agri">農林水産・清酒製造</option><option value="construction">建設</option></select></div>
+      </fieldset>
+
+      <div class="btns">
+        <button type="button" class="primary" id="run">検算する</button>
+        <button type="button" id="ex1">例1（時給・深夜あり）</button>
+        <button type="button" id="ex2">例2（月給・残業70時間）</button>
+        <button type="button" id="clear">消す</button>
+      </div>
+    </form>
+
+    <section id="out" aria-live="polite">
+      <div class="empty">左に明細の数字を入れて「検算する」を押してください。<br>まず「例1」「例2」で試せます。</div>
+    </section>
+  </div>
+
+  <footer>
+    <p>見ること: 最低賃金（令和8年度・都道府県別）、残業 25%（月60時間を超えた分は 50%）・深夜 25%・法定休日 35%、雇用保険（令和8年度）、協会けんぽの健康保険・介護保険・子ども・子育て支援金、厚生年金、所得税（月額表・甲欄の近似）、足し算。</p>
+    <p>見ないこと: 賞与、住民税の額、年末調整、健康保険組合の料率、特定（産業別）最低賃金、固定残業代の契約の中身、変形労働時間制、社会保険・雇用保険に入るべきかの判断。</p>
+    <p>どの結果にも、計算式と出典（URL と確認日）を付けています。「近似」の印があるものは、算式の全文を確認できていない、または標準報酬月額を見当で出したものです。</p>
+    <p>kyuyo-check · MIT License · ソース: github.com/yukijames25/kyuyo-check</p>
+  </footer>
+</div>
+
+<script>
+/*__KYUYO_CORE__*/
+</script>
+<script>
+(function () {
+  'use strict';
+  var K = KyuyoCheck;
+  var auto = location.hash === '#demo1' || location.hash === '#demo2';
+  var $ = function (id) { return document.getElementById(id); };
+  var KINDS = [['other', '最低賃金・割増に入れる手当（職務手当など）'], ['commute', '通勤手当'], ['family', '家族手当'], ['attendance', '精皆勤手当'],
+    ['housing', '住宅手当'], ['separation', '別居手当'], ['education', '子女教育手当'], ['fixedOvertime', '固定残業代']];
+  var FIELDS = ['periodStart', 'periodEnd', 'payDate', 'hourlyWage', 'dailyWage', 'dailyHours', 'monthlyWage', 'monthlyAvgHours',
+    'h_regular', 'h_overtime', 'h_lateNight', 'h_holiday', 'p_base', 'p_overtime', 'p_lateNight', 'p_holiday', 'p_other', 'grossReported',
+    'd_health', 'd_care', 'd_childSupport', 'd_pension', 'd_employment', 'd_incomeTax', 'd_residentTax', 'd_other', 'netReported',
+    'age', 'standardMonthly', 'dependents'];
+
+  $('checked').textContent = K.DATA_CHECKED;
+  K.PREFECTURES.forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = p; $('prefecture').appendChild(o); });
+  $('prefecture').value = '東京';
+
+  function wageType() { var r = document.querySelector('input[name=wageType]:checked'); return r ? r.value : 'hourly'; }
+  function showWage() {
+    var t = wageType();
+    ['hourly', 'daily', 'monthly'].forEach(function (k) {
+      Array.prototype.forEach.call(document.querySelectorAll('.w-' + k), function (el) { el.style.display = k === t ? '' : 'none'; });
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=wageType]'), function (r) { r.addEventListener('change', showWage); });
+  showWage();
+
+  function addAllowance(a) {
+    var row = document.createElement('div'); row.className = 'allow';
+    var n = document.createElement('input'); n.placeholder = '名前'; n.value = a && a.name || '';
+    var v = document.createElement('input'); v.placeholder = '額（円）'; v.inputMode = 'decimal'; v.value = a && a.amount !== undefined ? a.amount : '';
+    var k = document.createElement('select');
+    KINDS.forEach(function (x) { var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; k.appendChild(o); });
+    k.value = a && a.kind || 'other';
+    var del = document.createElement('button'); del.type = 'button'; del.className = 'small'; del.textContent = '×'; del.setAttribute('aria-label', 'この手当を消す');
+    del.addEventListener('click', function () { row.remove(); });
+    n.setAttribute('aria-label', '手当の名前'); v.setAttribute('aria-label', '手当の額'); k.setAttribute('aria-label', '手当の種類');
+    row.appendChild(n); row.appendChild(v); row.appendChild(k); row.appendChild(del);
+    $('allowances').appendChild(row);
+  }
+  $('addAllow').addEventListener('click', function () { addAllowance(); });
+
+  function val(id) { var s = $(id).value.trim(); return s === '' ? null : s; }
+
+  function collect() {
+    var allowances = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#allowances .allow'), function (row) {
+      var f = row.querySelectorAll('input, select');
+      if (f[1].value.trim() !== '') allowances.push({ name: f[0].value, amount: f[1].value, kind: f[2].value });
+    });
+    return {
+      prefecture: $('prefecture').value, periodStart: val('periodStart'), periodEnd: val('periodEnd'), payDate: val('payDate'),
+      wageType: wageType(), hourlyWage: val('hourlyWage'), dailyWage: val('dailyWage'), dailyHours: val('dailyHours'),
+      monthlyWage: val('monthlyWage'), monthlyAvgHours: val('monthlyAvgHours'), allowances: allowances,
+      hours: { regular: val('h_regular'), overtime: val('h_overtime'), lateNight: val('h_lateNight'), holiday: val('h_holiday') },
+      pay: { base: val('p_base'), overtime: val('p_overtime'), lateNight: val('p_lateNight'), holiday: val('p_holiday'), other: val('p_other') },
+      grossReported: val('grossReported'), netReported: val('netReported'),
+      deductions: { health: val('d_health'), care: val('d_care'), childSupport: val('d_childSupport'), pension: val('d_pension'),
+        employment: val('d_employment'), incomeTax: val('d_incomeTax'), residentTax: val('d_residentTax'), other: val('d_other') },
+      age: val('age'), insurer: $('insurer').value, standardMonthly: val('standardMonthly'), dependents: val('dependents'),
+      taxColumn: $('taxColumn').value, business: $('business').value
+    };
+  }
+
+  var LABEL = { ok: '一致', diff: '差あり', confirm: '要確認', skip: '見ていない' };
+  var SRC_STATUS = { primary: '一次資料で確認', partial: '一部だけ確認（近似）', unconfirmed: '未確認' };
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+  function render(res) {
+    var out = $('out'); out.innerHTML = '';
+    var sum = el('div', 'summary');
+    ['diff', 'confirm', 'ok', 'skip'].forEach(function (k) { sum.appendChild(el('span', 'pill s-' + k, LABEL[k] + ' ' + res.summary[k])); });
+    out.appendChild(sum);
+    if (res.asks.length) {
+      var box = el('div', 'asks');
+      box.appendChild(el('h2', '', '会社（給与担当）に確認すること'));
+      var ol = el('ol');
+      res.asks.forEach(function (a) { ol.appendChild(el('li', '', a.title + ': ' + a.ask)); });
+      box.appendChild(ol);
+      var ta = el('textarea'); ta.setAttribute('aria-label', '確認したいことの下書き');
+      ta.value = '給与明細（支給日 ' + (res.input.payDate || '') + '）について、次の点を教えていただけますか。\n' +
+        res.asks.map(function (a, i) { return (i + 1) + '. ' + a.ask; }).join('\n') + '\n（自分で公開の料率と見比べた目安で、間違っているかもしれません）';
+      box.appendChild(el('div', 'hint', '問い合わせの下書き（そのまま送らず、自分の言葉に直してください）'));
+      box.appendChild(ta);
+      out.appendChild(box);
+    }
+    var order = { diff: 0, confirm: 1, ok: 2, skip: 3 };
+    res.checks.slice().sort(function (a, b) { return order[a.status] - order[b.status]; }).forEach(function (c) {
+      var card = el('article', 'check ' + c.status);
+      var h = el('h3'); h.appendChild(el('span', 'badge s-' + c.status, LABEL[c.status])); h.appendChild(document.createTextNode(c.title));
+      if (c.approximate) h.appendChild(el('span', 'approx', '近似'));
+      card.appendChild(h);
+      card.appendChild(el('p', 'msg', c.message));
+      if (c.expected !== null && c.status !== 'skip') {
+        card.appendChild(el('div', 'nums', '明細の額 ' + (c.actual === null ? '—' : K.yen(c.actual)) + ' / 規則どおりの額 ' + K.yen(c.expected) +
+          (c.difference !== null && c.difference !== undefined ? ' / 差 ' + K.yen(c.difference) : '')));
+      }
+      if (c.formula || c.sources.length) {
+        var d = el('details'); d.appendChild(el('summary', '', '計算式と出典'));
+        if (c.formula) d.appendChild(el('div', 'formula', c.formula));
+        if (c.sources.length) {
+          var ul = el('ul', 'src');
+          c.sources.forEach(function (s) {
+            var li = el('li');
+            var a = el('a', '', s.name); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+            li.appendChild(a);
+            li.appendChild(document.createTextNode('（' + (SRC_STATUS[s.status] || s.status) + '・確認日 ' + s.checked + '）' + (s.note ? ' ' + s.note : '')));
+            ul.appendChild(li);
+          });
+          d.appendChild(ul);
+        }
+        card.appendChild(d);
+      }
+      out.appendChild(card);
+    });
+    out.appendChild(el('p', 'hint', res.disclaimer));
+  }
+
+  $('run').addEventListener('click', function () {
+    try { render(K.checkPayslip(collect())); }
+    catch (e) { $('out').innerHTML = ''; $('out').appendChild(el('div', 'empty', '計算できませんでした: ' + e.message)); }
+    if (window.innerWidth < 860 && !auto) $('out').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  function fill(ex) {
+    clearAll();
+    $('prefecture').value = ex.prefecture;
+    document.querySelector('input[name=wageType][value=' + ex.wageType + ']').checked = true; showWage();
+    Object.keys(ex.v).forEach(function (k) { $(k).value = ex.v[k]; });
+    Object.keys(ex.s || {}).forEach(function (k) { $(k).value = ex.s[k]; });
+    (ex.allowances || []).forEach(addAllowance);
+  }
+  function clearAll() {
+    FIELDS.forEach(function (k) { $(k).value = ''; });
+    $('allowances').innerHTML = '';
+    $('insurer').value = 'kyoukai'; $('taxColumn').value = 'kou'; $('business').value = 'general';
+    $('out').innerHTML = '<div class="empty">左に明細の数字を入れて「検算する」を押してください。</div>';
+  }
+  // 例は架空の明細（docs/EVALUATION.md のケース 2・3 と同じ数字）
+  $('ex1').addEventListener('click', function () {
+    fill({ prefecture: '大阪', wageType: 'hourly',
+      v: { periodStart: '2026-10-01', periodEnd: '2026-10-31', payDate: '2026-11-15', hourlyWage: 1250, h_regular: 120, h_overtime: 10, h_lateNight: 8,
+        p_base: 150000, p_overtime: 15625, p_lateNight: 2000, grossReported: 177625, d_health: 9117, d_childSupport: 207, d_pension: 16470,
+        d_employment: 888, d_incomeTax: 1960, age: 25, standardMonthly: 180000, dependents: 0 },
+      allowances: [{ name: '通勤手当', amount: 10000, kind: 'commute' }] });
+  });
+  $('ex2').addEventListener('click', function () {
+    fill({ prefecture: '神奈川', wageType: 'monthly',
+      v: { periodStart: '2026-11-01', periodEnd: '2026-11-30', payDate: '2026-12-25', monthlyWage: 210000, monthlyAvgHours: 160, h_overtime: 70, h_holiday: 8,
+        p_base: 210000, p_overtime: 120313, p_holiday: 14850, grossReported: 382163, d_health: 17856, d_care: 2916, d_childSupport: 414,
+        d_pension: 32940, d_employment: 2102, d_incomeTax: 5250, age: 45, standardMonthly: 360000, dependents: 2 },
+      allowances: [{ name: '職務手当', amount: 10000, kind: 'other' }, { name: '住宅手当', amount: 15000, kind: 'housing' }, { name: '通勤手当', amount: 12000, kind: 'commute' }] });
+  });
+  $('clear').addEventListener('click', clearAll);
+  // #demo1 / #demo2 で開くと、例を入れて検算した状態で開く（説明用の画面写真のため）
+  if (auto) { $(location.hash === '#demo1' ? 'ex1' : 'ex2').click(); $('run').click(); }
+})();
+</script>
+</body>
+</html>

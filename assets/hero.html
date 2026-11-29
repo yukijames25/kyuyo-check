@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>kyuyo-check hero</title>
+<!-- Source of assets/hero.png. Render: msedge --headless=new --hide-scrollbars --screenshot=hero.png --window-size=1280,640 hero.html -->
+<!-- Numbers: the payslip is the fictional case 2/3 of docs/EVALUATION.md. 6/6 and 0 are from docs/EVALUATION.md. -->
+<style>
+  :root { --paper:#fbfaf6; --ink:#1d2327; --sub:#5f6a70; --line:#dcd8ce; --accent:#2f6f9f; --diff:#c0392b; --diffbg:#fbe9e7; --ok:#2f8f6b; --okbg:#e6f4ee; --conf:#a66a00; --confbg:#fdf3dc; }
+  html, body { margin:0; width:1280px; height:640px; background:var(--paper); overflow:hidden; font-family:"Noto Sans JP","Yu Gothic",sans-serif; color:var(--ink); }
+  .left { position:absolute; left:72px; top:62px; width:560px; }
+  .word { font-size:92px; font-weight:900; letter-spacing:-0.03em; line-height:1; white-space:nowrap; }
+  .word .m { color:var(--accent); }
+  .kana { margin-top:14px; font-size:19px; font-weight:700; color:var(--sub); letter-spacing:0.06em; }
+  .kana b { color:var(--accent); font-weight:900; }
+  .tag { margin-top:24px; font-size:37px; font-weight:900; line-height:1.38; white-space:nowrap; }
+  .sub { margin-top:14px; font-size:18px; color:var(--sub); line-height:1.6; white-space:nowrap; }
+  .stats { position:absolute; left:72px; top:462px; display:flex; gap:13px; }
+  .stat { width:178px; box-sizing:border-box; background:#fff; border:2px solid var(--ink); border-radius:12px; padding:12px 14px 13px; box-shadow:5px 5px 0 var(--line); }
+  .stat .n { font-size:34px; font-weight:900; line-height:1.1; letter-spacing:-0.01em; }
+  .stat .l { margin-top:6px; font-size:13px; font-weight:700; color:var(--sub); line-height:1.45; white-space:nowrap; }
+  .card { position:absolute; right:64px; top:56px; width:548px; height:512px; box-sizing:border-box; background:#fff; border:3px solid var(--ink); border-radius:16px; box-shadow:10px 10px 0 var(--line); padding:20px 24px; }
+  .card h3 { margin:0 0 10px; font-size:18px; color:var(--sub); font-weight:700; display:flex; justify-content:space-between; }
+  table { width:100%; border-collapse:collapse; font-size:16px; }
+  td { padding:9px 4px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  td.n { text-align:right; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  td.k { color:var(--sub); font-size:13px; width:30px; }
+  .b { display:inline-block; font-size:13px; font-weight:900; border-radius:4px; padding:2px 7px; white-space:nowrap; }
+  .diff { color:var(--diff); background:var(--diffbg); } .ok { color:var(--ok); background:var(--okbg); } .conf { color:var(--conf); background:var(--confbg); }
+  .why { font-size:12.5px; color:var(--sub); font-weight:700; display:block; margin-top:2px; }
+  .foot { position:absolute; left:24px; right:24px; bottom:16px; font-size:13.5px; color:var(--sub); font-weight:700; line-height:1.5; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="word">kyuyo-<span class="m">check</span></div>
+    <div class="kana"><b>給与</b>明細の検算　1 枚の HTML・通信なし</div>
+    <div class="tag">その給与明細、<br>公式の料率で確かめる。</div>
+    <div class="sub">最低賃金・割増率・社会保険料・所得税と突き合わせ、<br>計算式と出典を付けて「会社に確認すること」を出す。</div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="n">47</div><div class="l">都道府県の最低賃金<br>令和8年度・発効日つき</div></div>
+    <div class="stat"><div class="n">6/6</div><div class="l">架空の明細 5 件に<br>入れた差をすべて検出</div></div>
+    <div class="stat"><div class="n">0</div><div class="l">誤報（期待しない差あり）<br>近似は近似と書く</div></div>
+  </div>
+
+  <div class="card">
+    <h3><span>給与明細（架空）　2026年11月分</span><span>神奈川・月給</span></h3>
+    <table>
+      <tr><td>残業手当（70時間）</td><td class="n">120,313</td><td><span class="b diff">差あり</span><span class="why">60h超は1.5倍 → 123,750</span></td></tr>
+      <tr><td>休日手当（8時間）</td><td class="n">14,850</td><td><span class="b ok">一致</span><span class="why">× 1.35</span></td></tr>
+      <tr><td>健康保険＋介護＋支援金</td><td class="n">21,186</td><td><span class="b ok">一致</span><span class="why">9.92%・1.62%・0.23%</span></td></tr>
+      <tr><td>厚生年金</td><td class="n">32,940</td><td><span class="b ok">一致</span><span class="why">18.3% ÷ 2</span></td></tr>
+      <tr><td>雇用保険</td><td class="n">2,102</td><td><span class="b diff">差あり</span><span class="why">前年度の 5.5/1,000 → 今は 5/1,000</span></td></tr>
+      <tr><td>所得税（甲欄・扶養2人）</td><td class="n">5,250</td><td><span class="b ok">一致</span><span class="why">近似（電算機特例）</span></td></tr>
+    </table>
+    <div class="foot">どの行にも計算式と出典の URL（確認日つき）。<br>法的な判断はしない。まず会社に確認するための目安。</div>
+  </div>
+</body>
+</html>

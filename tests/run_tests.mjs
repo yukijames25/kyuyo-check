@@ -1,0 +1,132 @@
+// node tests/run_tests.mjs — 依存なしの小さなテスト
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import * as K from '../core/index.js';
+import { buildHtml } from '../tools/build.mjs';
+
+let pass = 0;
+let fail = 0;
+function t(name, fn) {
+  try { fn(); pass++; } catch (e) { fail++; console.log('NG  ' + name + '\n    ' + e.message); }
+}
+function eq(a, b, msg) { if (a !== b) throw new Error((msg || '') + ' 期待 ' + JSON.stringify(b) + ' / 実際 ' + JSON.stringify(a)); }
+
+// --- 端数・算式
+t('50銭以下切り捨て・50銭超切り上げ（日本年金機構の例 12,345.50→12,345、12,345.51→12,346）', () => {
+  eq(K.roundHalfDown(1234550, 100), 12345);
+  eq(K.roundHalfDown(1234551, 100), 12346);
+});
+t('源泉所得税: 国税庁の計算例（775,200円・扶養等3人 → 59,470円）', () => eq(K.withholdingTax(775200, 3).tax, 59470));
+t('源泉所得税: 控除が上回るときは 0 円', () => eq(K.withholdingTax(99470, 0).tax, 0));
+
+// --- 最低賃金データ
+t('最低賃金: 47 都道府県すべてにある', () => eq(K.PREFECTURES.filter((p) => K.MINIMUM_WAGES[p] && K.MINIMUM_WAGES[p].length === 2).length, 47));
+t('最低賃金: 引上げ額の分布が厚労省の答申まとめと一致（54〜65円、都道府県数）', () => {
+  const dist = {};
+  for (const p of K.PREFECTURES) { const d = K.MINIMUM_WAGES[p][1].amount - K.MINIMUM_WAGES[p][0].amount; dist[d] = (dist[d] || 0) + 1; }
+  const want = { 65: 1, 64: 1, 63: 2, 62: 2, 61: 4, 60: 4, 59: 5, 58: 4, 57: 7, 56: 11, 55: 3, 54: 3 };
+  eq(JSON.stringify(dist, Object.keys(dist).sort()), JSON.stringify(want, Object.keys(want).sort()));
+});
+t('最低賃金: 最高 1,280円（東京）・最低 1,085円（宮崎）', () => {
+  const a = K.PREFECTURES.map((p) => K.MINIMUM_WAGES[p][1].amount);
+  eq(Math.max.apply(null, a), 1280); eq(Math.min.apply(null, a), 1085);
+});
+t('最低賃金: 発効日の前日は前の額、当日から新しい額', () => {
+  eq(K.minimumWageAt('福岡県', '2026-10-03').amount, 1057);
+  eq(K.minimumWageAt('福岡', '2026-10-04').amount, 1114);
+  eq(K.minimumWageAt('東京都', '2026-09-30').amount, 1226);
+});
+t('最低賃金: 発効予定（岩手 2026-12-01）は scheduled', () => {
+  eq(K.minimumWageAt('岩手', '2026-11-30').amount, 1031);
+  eq(K.minimumWageAt('岩手', '2026-12-01').scheduled, true);
+});
+t('最低賃金: 熊本 2026-01-01 より前はデータなし', () => eq(K.minimumWageAt('熊本', '2025-12-31'), null));
+
+// --- 料率データ
+t('協会けんぽ: 大阪 令和8年度 10.13%、令和7年度 10.24%', () => {
+  eq(K.healthRate('大阪府', '2026-03').health, 1013); eq(K.healthRate('大阪', '2026-02').health, 1024);
+});
+t('雇用保険: 2026-03-31 は 5.5/1,000、2026-04-01 から 5/1,000', () => {
+  eq(K.employmentRateAt('2026-03-31').worker.general, 55); eq(K.employmentRateAt('2026-04-01').worker.general, 50);
+});
+t('厚生年金: 上限 650,000円・下限 88,000円', () => {
+  eq(K.pensionPremium(1000000).amount, 59475); eq(K.pensionPremium(58000).amount, 8052);
+});
+t('標準報酬月額の見当: 258,000円 → 260,000円（第20級）', () => eq(K.standardFromPay(258000).standard, 260000));
+
+// --- どの出典にも URL・確認日・状態がある
+t('データの出典に url・checked・status がある', () => {
+  const items = [K.MINIMUM_WAGE_SOURCE, K.MINIMUM_WAGE_METHOD, K.MINIMUM_WAGE_EXCLUDED, K.PREMIUM_RATES, K.PREMIUM_BASE_EXCLUDED,
+    K.EMPLOYMENT_METHOD, K.CHILD_SUPPORT, K.CARE_AGE, K.HALF_AND_ROUNDING, K.HEALTH_GRADES, K.STANDARD_DECIDED, K.PENSION, K.WITHHOLDING, K.COMMUTE_LIMIT]
+    .concat(K.EMPLOYMENT_RATES, K.HEALTH_RATES);
+  for (const it of items) {
+    if (!/^https:\/\//.test(it.url) || !/^\d{4}-\d{2}-\d{2}$/.test(it.checked) || ['primary', 'partial', 'unconfirmed'].indexOf(it.status) < 0) throw new Error(it.name);
+  }
+});
+
+// --- 割増
+t('残業: ちょうど 60 時間は全部 1.25 倍', () => {
+  const r = K.checkOvertime({ wageType: 'hourly', hourlyWage: 1000, hours: { overtime: 60 }, pay: { overtime: 75000 } });
+  eq(r.status, 'ok'); eq(r.expected, 75000);
+});
+t('残業: 61 時間目から 1.5 倍', () => eq(K.checkOvertime({ wageType: 'hourly', hourlyWage: 1000, hours: { overtime: 61 }, pay: { overtime: 76250 } }).status, 'diff'));
+t('残業: 固定残業代があると「差あり」と断定しない', () => {
+  const r = K.checkOvertime({ wageType: 'monthly', monthlyWage: 200000, monthlyAvgHours: 160, hours: { overtime: 10 },
+    allowances: [{ amount: 30000, kind: 'fixedOvertime' }] });
+  eq(r.status, 'confirm');
+});
+t('休日: 1.25 倍で計算した額なら、所定休日の可能性を書く', () => {
+  const r = K.checkHoliday({ wageType: 'hourly', hourlyWage: 1200, hours: { holiday: 8 }, pay: { holiday: 12000 } });
+  eq(r.status, 'diff'); if (r.message.indexOf('所定休日') < 0) throw new Error(r.message);
+});
+t('手当の時間があるのに手当の額がないときは 要確認', () => eq(K.checkLateNight({ wageType: 'hourly', hourlyWage: 1200, hours: { lateNight: 4 } }).status, 'confirm'));
+
+// --- 社会保険・税の慎重さ
+t('所得税は近似なので、合わなくても 差あり にしない', () => {
+  const r = K.checkIncomeTax({ payDate: '2026-06-25', pay: { base: 300000 }, deductions: { incomeTax: 50000 }, dependents: 0 });
+  eq(r.status, 'confirm'); eq(r.approximate, true);
+});
+t('乙欄は見ない', () => eq(K.checkIncomeTax({ payDate: '2026-06-25', pay: { base: 300000 }, deductions: { incomeTax: 9000 }, taxColumn: 'otsu' }).status, 'skip'));
+t('健康保険組合は見ない（要確認を出さず skip）', () => eq(K.checkHealthInsurance({ insurer: 'kumiai', deductions: { health: 10000 } }).status, 'skip'));
+t('標準報酬月額が明細にあるのに合わない → 差あり、古い年度の料率なら書く', () => {
+  const r = K.checkHealthInsurance({ prefecture: '大阪', payDate: '2026-06-25', age: 30, standardMonthly: 300000, pay: { base: 300000 },
+    deductions: { health: 15360, childSupport: 345 } });
+  eq(r.status, 'diff'); if (r.message.indexOf('令和7年度') < 0) throw new Error(r.message);
+});
+t('等級表にない標準報酬月額は、そう伝える', () => {
+  const r = K.checkHealthInsurance({ prefecture: '東京', payDate: '2026-06-25', standardMonthly: 255000, deductions: { health: 12000 } });
+  if (r.message.indexOf('等級表にない') < 0) throw new Error(r.message);
+});
+t('雇用保険: 4月支給で前年度の率なら 要確認（切り替えの時期が未確認のため）', () => {
+  const r = K.checkEmploymentInsurance({ payDate: '2026-04-25', pay: { base: 200000 }, deductions: { employment: 1100 } });
+  eq(r.status, 'confirm');
+});
+t('全角の数字も読む', () => eq(K.num('１２，３４５円'), 12345));
+
+// --- 結果の文に断定の言葉を使わない
+t('結果の文に「違法」「未払い」を使わない', () => {
+  const cases = JSON.parse(readFileSync(new URL('./cases.json', import.meta.url), 'utf8'));
+  for (const c of cases) {
+    const r = K.checkPayslip(c.input);
+    for (const ch of r.checks) if (/違法|未払い|違反/.test(ch.message)) throw new Error(ch.id + ': ' + ch.message);
+  }
+});
+
+// --- HTML
+t('index.html が core から作った最新のもの', () => eq(readFileSync(new URL('../index.html', import.meta.url), 'utf8'), buildHtml()));
+t('index.html は通信しない（CSP default-src none、fetch・XHR・外部読み込み・保存なし）', () => {
+  const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  if (h.indexOf("default-src 'none'") < 0) throw new Error('CSP がない');
+  if (/fetch\(|XMLHttpRequest|localStorage|sessionStorage|indexedDB|document\.cookie|<script[^>]+src=|<link[^>]+href=/.test(h)) throw new Error('通信か保存のコードがある');
+});
+t('bundle をそのまま Node で動かしても同じ結果', () => {
+  const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const code = h.match(/<script>\n([\s\S]*?)<\/script>/)[1];
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(code + ';this.R = KyuyoCheck.withholdingTax(775200, 3).tax', ctx);
+  eq(ctx.R, 59470);
+});
+
+console.log('\n' + pass + ' 件 OK / ' + fail + ' 件 NG');
+process.exit(fail ? 1 : 0);

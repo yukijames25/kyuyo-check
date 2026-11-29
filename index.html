@@ -1,0 +1,1352 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>kyuyo-check 給与明細の検算</title>
+<!-- このファイルは tools/build.mjs が ui/app.html と core/*.js から作ります。直接編集しないでください。 -->
+<style>
+  :root { --bg:#fbfaf6; --card:#fff; --ink:#1d2327; --sub:#5f6a70; --line:#dcd8ce; --accent:#2f6f9f; --ok:#2f8f6b; --okbg:#e6f4ee;
+    --diff:#c0392b; --diffbg:#fbe9e7; --conf:#a66a00; --confbg:#fdf3dc; --skip:#7a8288; --skipbg:#eef0f1; --input:#fff; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg:#16191b; --card:#1f2326; --ink:#e8eaeb; --sub:#a3abb0; --line:#353b3f; --accent:#7fb3dc; --ok:#5cc59b; --okbg:#173328;
+      --diff:#ff8a7a; --diffbg:#3a1f1b; --conf:#f0b552; --confbg:#3a2e14; --skip:#a3abb0; --skipbg:#2a2f32; --input:#16191b; }
+  }
+  :root[data-theme="dark"] { --bg:#16191b; --card:#1f2326; --ink:#e8eaeb; --sub:#a3abb0; --line:#353b3f; --accent:#7fb3dc; --ok:#5cc59b; --okbg:#173328;
+    --diff:#ff8a7a; --diffbg:#3a1f1b; --conf:#f0b552; --confbg:#3a2e14; --skip:#a3abb0; --skipbg:#2a2f32; --input:#16191b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"Noto Sans JP","Yu Gothic UI","Hiragino Sans",sans-serif; line-height:1.6; }
+  .wrap { max-width:1080px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:26px; margin:4px 0 2px; letter-spacing:-0.01em; }
+  h1 small { font-size:15px; color:var(--sub); font-weight:600; margin-left:8px; }
+  .lead { color:var(--sub); margin:0 0 12px; }
+  .notice { border:1px solid var(--line); background:var(--card); border-left:5px solid var(--conf); border-radius:8px; padding:10px 14px; font-size:14px; margin:12px 0 18px; }
+  .grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:18px; align-items:start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: minmax(0,1fr); } }
+  fieldset { border:1px solid var(--line); background:var(--card); border-radius:10px; margin:0 0 14px; padding:10px 14px 14px; min-width:0; }
+  legend { font-weight:800; padding:0 6px; }
+  .row { display:grid; grid-template-columns: 11em minmax(0,1fr); gap:8px; align-items:center; margin:6px 0; }
+  @media (max-width: 480px) { .row { grid-template-columns: minmax(0,1fr); gap:2px; } }
+  label { font-size:14px; }
+  .hint { font-size:12px; color:var(--sub); }
+  input, select { width:100%; font:inherit; font-size:15px; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--input); color:var(--ink); }
+  input { min-width:0; }
+  input[type=radio] { width:auto; }
+  .radios { display:flex; gap:14px; flex-wrap:wrap; }
+  .radios label { display:flex; gap:4px; align-items:center; }
+  .allow { display:grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr) 2.2em; gap:6px; margin:6px 0; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+  button { font:inherit; font-size:15px; padding:8px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:800; }
+  button.small { padding:2px 6px; font-size:13px; }
+  .summary { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 12px; }
+  .pill { border-radius:999px; padding:3px 12px; font-weight:800; font-size:14px; }
+  .s-ok { color:var(--ok); background:var(--okbg); } .s-diff { color:var(--diff); background:var(--diffbg); }
+  .s-confirm { color:var(--conf); background:var(--confbg); } .s-skip { color:var(--skip); background:var(--skipbg); }
+  .check { border:1px solid var(--line); background:var(--card); border-radius:10px; padding:10px 14px; margin:0 0 10px; }
+  .check.diff { border-left:5px solid var(--diff); } .check.confirm { border-left:5px solid var(--conf); }
+  .check.ok { border-left:5px solid var(--ok); } .check.skip { border-left:5px solid var(--line); }
+  .check h3 { margin:0; font-size:16px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .badge { font-size:12px; border-radius:4px; padding:1px 6px; font-weight:800; }
+  .approx { border:1px dashed var(--conf); color:var(--conf); font-size:12px; border-radius:4px; padding:0 6px; font-weight:700; }
+  .msg { margin:6px 0; font-size:14.5px; }
+  .nums { font-size:13px; color:var(--sub); }
+  details { margin-top:4px; font-size:13px; }
+  summary { cursor:pointer; color:var(--accent); }
+  .formula { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:6px 0; word-break:break-all; }
+  .src { margin:4px 0; padding-left:18px; } .src li { margin:2px 0; word-break:break-all; }
+  a { color:var(--accent); }
+  .asks { border:2px solid var(--conf); border-radius:10px; padding:10px 14px; background:var(--card); margin:0 0 14px; }
+  .asks h2 { font-size:16px; margin:0 0 6px; }
+  .asks ol { margin:0; padding-left:20px; font-size:14px; }
+  textarea { width:100%; min-height:7em; font:inherit; font-size:13px; border:1px solid var(--line); border-radius:6px; background:var(--input); color:var(--ink); padding:6px; }
+  .empty { color:var(--sub); border:1px dashed var(--line); border-radius:10px; padding:20px; text-align:center; }
+  footer { margin-top:30px; font-size:12.5px; color:var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>kyuyo-check<small>給与明細の検算</small></h1>
+  <p class="lead">給与明細の数字を入れると、最低賃金・割増率・社会保険料率・所得税の算式と突き合わせます。</p>
+  <div class="notice">
+    <b>これは目安です。</b>法的な判断や、正しい金額の確定はしません。気になる点は、まず会社（給与担当）に確認してください。
+    入れた数字は<b>この画面の中だけ</b>で計算します。通信も保存もしません（閉じると消えます）。データの確認日: <span id="checked"></span>
+  </div>
+
+  <div class="grid">
+    <form id="f" autocomplete="off" onsubmit="return false">
+      <fieldset>
+        <legend>1. 基本</legend>
+        <div class="row"><label for="prefecture">働く都道府県</label><select id="prefecture"></select></div>
+        <div class="row"><label for="periodStart">働いた期間</label><div style="display:flex;gap:6px;align-items:center"><input id="periodStart" type="date"><span>〜</span><input id="periodEnd" type="date"></div></div>
+        <div class="row"><label for="payDate">支給日</label><input id="payDate" type="date"></div>
+        <div class="row"><span>給与の形</span><div class="radios">
+          <label><input type="radio" name="wageType" value="hourly" checked>時給</label>
+          <label><input type="radio" name="wageType" value="daily">日給</label>
+          <label><input type="radio" name="wageType" value="monthly">月給</label></div></div>
+        <div class="row w-hourly"><label for="hourlyWage">時給（円）</label><input id="hourlyWage" inputmode="decimal"></div>
+        <div class="row w-daily"><label for="dailyWage">日給（円）</label><input id="dailyWage" inputmode="decimal"></div>
+        <div class="row w-daily"><label for="dailyHours">1日の所定労働時間</label><input id="dailyHours" inputmode="decimal"></div>
+        <div class="row w-monthly"><label for="monthlyWage">月給（基本給、円）</label><input id="monthlyWage" inputmode="decimal"></div>
+        <div class="row w-monthly"><label for="monthlyAvgHours">1か月平均所定労働時間</label><div><input id="monthlyAvgHours" inputmode="decimal"><div class="hint">就業規則や雇用契約書にあることが多い。例: 年間の所定労働日 240 日 × 8 時間 ÷ 12 = 160</div></div></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>2. 時間（明細の勤怠欄）</legend>
+        <div class="row"><label for="h_regular">所定内の時間</label><input id="h_regular" inputmode="decimal"></div>
+        <div class="row"><label for="h_overtime">法定時間外の時間</label><div><input id="h_overtime" inputmode="decimal"><div class="hint">1日8時間・週40時間を超えた分。会社の所定時間を超えただけの分は含めない</div></div></div>
+        <div class="row"><label for="h_lateNight">深夜の時間</label><div><input id="h_lateNight" inputmode="decimal"><div class="hint">午後10時〜午前5時に働いた時間</div></div></div>
+        <div class="row"><label for="h_holiday">法定休日の時間</label><div><input id="h_holiday" inputmode="decimal"><div class="hint">週1日の法定休日に働いた時間</div></div></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>3. 支給</legend>
+        <div class="row"><label for="p_base">基本給（円）</label><div><input id="p_base" inputmode="decimal"><div class="hint">時給で空欄なら 時給 × 所定内の時間</div></div></div>
+        <div class="row"><label for="p_overtime">残業手当</label><input id="p_overtime" inputmode="decimal"></div>
+        <div class="row"><label for="p_lateNight">深夜手当</label><div><input id="p_lateNight" inputmode="decimal"><div class="hint">割増分（25%）だけの額として見ます</div></div></div>
+        <div class="row"><label for="p_holiday">休日手当</label><input id="p_holiday" inputmode="decimal"></div>
+        <div><span style="font-size:14px">手当（名前・額・種類）</span>
+          <div id="allowances"></div>
+          <button type="button" class="small" id="addAllow">＋ 手当を足す</button>
+        </div>
+        <div class="row"><label for="p_other">その他の支給</label><input id="p_other" inputmode="decimal"></div>
+        <div class="row"><label for="grossReported">総支給額（明細の記載）</label><input id="grossReported" inputmode="decimal"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>4. 控除</legend>
+        <div class="row"><label for="d_health">健康保険</label><div><input id="d_health" inputmode="decimal"><div class="hint">介護保険・支援金が同じ欄なら、ここに合計を入れて下は空欄</div></div></div>
+        <div class="row"><label for="d_care">介護保険</label><input id="d_care" inputmode="decimal"></div>
+        <div class="row"><label for="d_childSupport">子ども・子育て支援金</label><input id="d_childSupport" inputmode="decimal"></div>
+        <div class="row"><label for="d_pension">厚生年金</label><input id="d_pension" inputmode="decimal"></div>
+        <div class="row"><label for="d_employment">雇用保険</label><input id="d_employment" inputmode="decimal"></div>
+        <div class="row"><label for="d_incomeTax">所得税</label><input id="d_incomeTax" inputmode="decimal"></div>
+        <div class="row"><label for="d_residentTax">住民税</label><input id="d_residentTax" inputmode="decimal"></div>
+        <div class="row"><label for="d_other">その他の控除</label><input id="d_other" inputmode="decimal"></div>
+        <div class="row"><label for="netReported">差引支給額（明細の記載）</label><input id="netReported" inputmode="decimal"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>5. 自分のこと</legend>
+        <div class="row"><label for="age">年齢</label><input id="age" inputmode="numeric"></div>
+        <div class="row"><label for="insurer">健康保険</label><select id="insurer">
+          <option value="kyoukai">協会けんぽ</option><option value="kumiai">健康保険組合</option><option value="none">入っていない</option></select></div>
+        <div class="row"><label for="standardMonthly">標準報酬月額</label><div><input id="standardMonthly" inputmode="decimal"><div class="hint">明細や「標準報酬決定通知」にあれば。空欄なら今月の総支給から見当を付けます（近似）</div></div></div>
+        <div class="row"><label for="dependents">扶養の人数（税）</label><input id="dependents" inputmode="numeric"></div>
+        <div class="row"><label for="taxColumn">所得税の欄</label><select id="taxColumn">
+          <option value="kou">甲欄（扶養控除等申告書を出している）</option><option value="otsu">乙欄（出していない・2か所目）</option></select></div>
+        <div class="row"><label for="business">事業の種類</label><select id="business">
+          <option value="general">一般の事業</option><option value="agri">農林水産・清酒製造</option><option value="construction">建設</option></select></div>
+      </fieldset>
+
+      <div class="btns">
+        <button type="button" class="primary" id="run">検算する</button>
+        <button type="button" id="ex1">例1（時給・深夜あり）</button>
+        <button type="button" id="ex2">例2（月給・残業70時間）</button>
+        <button type="button" id="clear">消す</button>
+      </div>
+    </form>
+
+    <section id="out" aria-live="polite">
+      <div class="empty">左に明細の数字を入れて「検算する」を押してください。<br>まず「例1」「例2」で試せます。</div>
+    </section>
+  </div>
+
+  <footer>
+    <p>見ること: 最低賃金（令和8年度・都道府県別）、残業 25%（月60時間を超えた分は 50%）・深夜 25%・法定休日 35%、雇用保険（令和8年度）、協会けんぽの健康保険・介護保険・子ども・子育て支援金、厚生年金、所得税（月額表・甲欄の近似）、足し算。</p>
+    <p>見ないこと: 賞与、住民税の額、年末調整、健康保険組合の料率、特定（産業別）最低賃金、固定残業代の契約の中身、変形労働時間制、社会保険・雇用保険に入るべきかの判断。</p>
+    <p>どの結果にも、計算式と出典（URL と確認日）を付けています。「近似」の印があるものは、算式の全文を確認できていない、または標準報酬月額を見当で出したものです。</p>
+    <p>kyuyo-check · MIT License · ソース: github.com/yukijames25/kyuyo-check</p>
+  </footer>
+</div>
+
+<script>
+var KyuyoCheck = (function () {
+"use strict";
+// ---- core/data.js
+// kyuyo-check のデータ（料率・最低賃金・出典）。
+// すべての値に、出典の URL・確認日（checked）・確認の状態（status）を付ける。
+//   status 'primary'     … 一次資料（官公庁・協会けんぽの HTML、e-Gov の条文）で本文を読んで確認した
+//   status 'partial'     … 一部だけ確認した（抜粋・条文からの導出など）。結果は「近似」として扱う
+//   status 'unconfirmed' … 確認できていない。結果は「要確認」より強くしない
+// 料率は小数の誤差を避けるため整数で持つ（単位はそれぞれのコメント）。
+
+const DATA_CHECKED = '2026-11-30';
+
+const PREFECTURES = ['北海道', '青森', '岩手', '宮城', '秋田', '山形', '福島', '茨城', '栃木', '群馬', '埼玉', '千葉',
+  '東京', '神奈川', '新潟', '富山', '石川', '福井', '山梨', '長野', '岐阜', '静岡', '愛知', '三重',
+  '滋賀', '京都', '大阪', '兵庫', '奈良', '和歌山', '鳥取', '島根', '岡山', '広島', '山口', '徳島',
+  '香川', '愛媛', '高知', '福岡', '佐賀', '長崎', '熊本', '大分', '宮崎', '鹿児島', '沖縄'];
+
+// ---------------------------------------------------------------------------
+// 地域別最低賃金（時間額）
+// 出典の表は「新しい額（発効日）」と「（発効日の前日）までは前の額」を示している。
+// 前の額がいつから使われていたか（令和7年度の発効日）は、この表からは分からない。
+// そのため、前の額の期間は start: null（開始日は未確認）にしている。
+const MINIMUM_WAGE_SOURCE = {
+  name: '令和8年度 地域別最低賃金 全国一覧（厚生労働省 最低賃金特設サイト）',
+  url: 'https://saiteichingin.mhlw.go.jp/table/page_list_nationallist.php',
+  alsoSee: 'https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/minimumichiran/index.html',
+  crossCheck: '答申のまとめ（2026-09-03 公表: 引上げ 54〜65 円、最高 1,280 円・最低 1,085 円、引上げ額ごとの都道府県数）と、47 件すべてが一致することを確認 https://www.mhlw.go.jp/stf/newpage_75950.html',
+  checked: DATA_CHECKED,
+  status: 'primary',
+  note: '発効日が 2026-12-01・12-02 の岩手・熊本・沖縄の新しい額は、確認日の時点では「発効予定」。特定（産業別）最低賃金は含まない'
+};
+
+// [前の額, 新しい額, 新しい額の発効日]
+const MW = {
+  '北海道': [1075, 1131, '2026-10-01'], '青森': [1029, 1090, '2026-10-29'], '宮城': [1038, 1098, '2026-10-01'],
+  '秋田': [1031, 1090, '2026-10-14'], '山形': [1032, 1092, '2026-10-30'], '福島': [1033, 1094, '2026-10-16'],
+  '東京': [1226, 1280, '2026-10-01'], '茨城': [1074, 1136, '2026-10-18'], '栃木': [1068, 1125, '2026-10-01'],
+  '群馬': [1063, 1120, '2026-10-03'], '埼玉': [1141, 1196, '2026-10-01'], '千葉': [1140, 1195, '2026-10-01'],
+  '神奈川': [1225, 1279, '2026-10-01'], '新潟': [1050, 1108, '2026-10-01'], '富山': [1062, 1119, '2026-10-01'],
+  '石川': [1054, 1113, '2026-10-03'], '福井': [1053, 1112, '2026-10-04'], '山梨': [1052, 1113, '2026-11-01'],
+  '長野': [1061, 1117, '2026-10-02'], '岐阜': [1065, 1121, '2026-10-01'], '静岡': [1097, 1154, '2026-10-15'],
+  '愛知': [1140, 1195, '2026-10-01'], '京都': [1122, 1180, '2026-11-16'], '大阪': [1177, 1231, '2026-10-01'],
+  '三重': [1087, 1143, '2026-10-01'], '滋賀': [1080, 1136, '2026-10-03'], '兵庫': [1116, 1172, '2026-10-01'],
+  '奈良': [1051, 1107, '2026-10-04'], '和歌山': [1045, 1101, '2026-10-03'], '鳥取': [1030, 1090, '2026-10-03'],
+  '島根': [1033, 1092, '2026-10-10'], '岡山': [1047, 1104, '2026-10-02'], '広島': [1085, 1141, '2026-10-11'],
+  '山口': [1043, 1101, '2026-10-08'], '徳島': [1046, 1103, '2026-11-01'], '香川': [1036, 1092, '2026-10-01'],
+  '愛媛': [1033, 1093, '2026-11-01'], '高知': [1023, 1086, '2026-10-29'], '福岡': [1057, 1114, '2026-10-04'],
+  '佐賀': [1030, 1095, '2026-11-15'], '長崎': [1031, 1087, '2026-11-02'], '大分': [1035, 1096, '2026-11-01'],
+  '宮崎': [1023, 1085, '2026-10-24'], '鹿児島': [1026, 1090, '2026-10-25']
+};
+// 表の「いまの額」がまだ令和7年度の額で、発効日も載っている 3 県
+const MW_LATE = {
+  '岩手': [[1031, '2025-12-01'], [1090, '2026-12-01']],
+  '熊本': [[1034, '2026-01-01'], [1092, '2026-12-01']],
+  '沖縄': [[1023, '2025-12-01'], [1086, '2026-12-02']]
+};
+
+// 都道府県ごとの期間の並び: [{ amount, start, fiscal, startKnown }]
+const MINIMUM_WAGES = (function () {
+  const out = {};
+  for (const p of PREFECTURES) {
+    if (MW_LATE[p]) {
+      out[p] = [
+        { amount: MW_LATE[p][0][0], start: MW_LATE[p][0][1], fiscal: 2025, startKnown: true },
+        { amount: MW_LATE[p][1][0], start: MW_LATE[p][1][1], fiscal: 2026, startKnown: true }
+      ];
+    } else {
+      out[p] = [
+        { amount: MW[p][0], start: null, fiscal: 2025, startKnown: false },
+        { amount: MW[p][1], start: MW[p][2], fiscal: 2026, startKnown: true }
+      ];
+    }
+  }
+  return out;
+})();
+
+const MINIMUM_WAGE_METHOD = {
+  name: '最低賃金額以上かどうかを確認する方法（時間給・日給÷1日の所定労働時間・月給÷1か月平均所定労働時間）',
+  url: 'https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/chingin/newpage_43899.html',
+  checked: DATA_CHECKED,
+  status: 'primary'
+};
+
+const MINIMUM_WAGE_EXCLUDED = {
+  name: '最低賃金の対象とならない賃金（臨時の賃金、賞与、時間外・休日・深夜の割増、精皆勤手当、通勤手当、家族手当）',
+  url: 'https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/chingin/newpage_43898.html',
+  kinds: ['commute', 'family', 'attendance'],
+  checked: DATA_CHECKED,
+  status: 'primary'
+};
+
+// ---------------------------------------------------------------------------
+// 割増賃金（労働基準法 第37条、割増賃金令）。率は % の整数
+const PREMIUM_RATES = {
+  overtime: 25, overtimeOver60: 50, lateNight: 25, holiday: 35,
+  name: '時間外 25% 以上（月60時間を超えた分は 50% 以上）、深夜（午後10時〜午前5時）25% 以上、法定休日 35% 以上',
+  url: 'https://laws.e-gov.go.jp/law/322AC0000000049',
+  sourceNote: '労働基準法 第37条第1項・第4項、労働基準法第三十七条第一項の時間外及び休日の割増賃金に係る率の最低限度を定める政令（https://laws.e-gov.go.jp/law/406CO0000000005）',
+  over60Note: '中小企業にも 2023-04-01 から 50% を適用 https://jsite.mhlw.go.jp/yamaguchi-roudoukyoku/hourei_seido_tetsuzuki/roudoukijun_keiyaku/warihikiage_01.html',
+  checked: DATA_CHECKED,
+  status: 'primary'
+};
+
+const PREMIUM_BASE_EXCLUDED = {
+  name: '割増賃金の基礎に入れない賃金（家族手当、通勤手当、別居手当、子女教育手当、住宅手当、臨時の賃金、1か月を超える期間ごとの賃金）',
+  url: 'https://laws.e-gov.go.jp/law/322M40000100023',
+  sourceNote: '労働基準法 第37条第5項、労働基準法施行規則 第21条',
+  kinds: ['commute', 'family', 'housing', 'separation', 'education'],
+  checked: DATA_CHECKED,
+  status: 'primary',
+  note: '家族手当・通勤手当・住宅手当は、名前ではなく実際の決め方（人によらず一律など）で基礎に入ることがある'
+};
+
+// ---------------------------------------------------------------------------
+// 雇用保険料率（労働者負担）。単位は 1,000分の1 の 10 倍（5/1,000 → 50）
+const EMPLOYMENT_RATES = [
+  {
+    fiscal: 2025, start: '2025-04-01', end: '2026-03-31',
+    worker: { general: 55, agri: 65, construction: 65 },
+    name: '令和7年度 雇用保険料率（労働者負担 一般 5.5/1,000）',
+    url: 'https://jsite.mhlw.go.jp/yamagata-roudoukyoku/koyouhoken-20250213.html',
+    checked: '2026-11-29', status: 'primary'
+  },
+  {
+    fiscal: 2026, start: '2026-04-01', end: '2027-03-31',
+    worker: { general: 50, agri: 60, construction: 60 },
+    name: '令和8年度 雇用保険料率（労働者負担 一般 5/1,000、農林水産・清酒製造 6/1,000、建設 6/1,000）',
+    url: 'https://jsite.mhlw.go.jp/yamagata-roudoukyoku/koyouhoken-20260316.html',
+    checked: DATA_CHECKED, status: 'primary'
+  }
+];
+
+const EMPLOYMENT_METHOD = {
+  name: '被保険者負担 = 賃金総額 × 負担率。50銭以下は切り捨て、50銭1厘以上は切り上げ（特約があればそれによる）',
+  url: 'https://jsite.mhlw.go.jp/osaka-roudoukyoku/hourei_seido_tetsuzuki/roudou_hoken/hourei_seido/keisan.html',
+  checked: '2026-11-29', status: 'primary',
+  note: '賃金総額に通勤手当を含むこと、4月の切り替えをどの給与から使うかは、一次資料の HTML では未確認'
+};
+
+// ---------------------------------------------------------------------------
+// 健康保険（協会けんぽ）。料率は % の 100 倍（10.13% → 1013）。PREFECTURES と同じ並び
+const HEALTH_RATES = [
+  {
+    fiscal: 2025, startMonth: '2025-03', endMonth: '2026-02', care: 159,
+    value: [1031, 985, 962, 1011, 1001, 975, 962, 967, 982, 977, 976, 979,
+      991, 992, 955, 965, 988, 994, 989, 969, 993, 980, 1003, 999,
+      997, 1003, 1024, 1016, 1002, 1019, 993, 994, 1017, 997, 1036, 1047,
+      1021, 1018, 1013, 1031, 1078, 1041, 1012, 1025, 1009, 1031, 944],
+    name: '協会けんぽ 令和7年度 都道府県単位保険料率（2025年3月分〜2026年2月分）',
+    url: 'https://www.kyoukaikenpo.or.jp/about/business/insurance_rate/rate_prefectures/r07',
+    checked: '2026-11-29', status: 'primary'
+  },
+  {
+    fiscal: 2026, startMonth: '2026-03', endMonth: '2027-02', care: 162,
+    value: [1028, 985, 951, 1010, 1001, 975, 950, 952, 982, 968, 967, 973,
+      985, 992, 921, 959, 970, 971, 955, 963, 980, 961, 993, 977,
+      988, 989, 1013, 1012, 991, 1006, 986, 994, 1005, 978, 1015, 1024,
+      1002, 998, 1005, 1011, 1055, 1006, 1008, 1008, 977, 1013, 944],
+    name: '協会けんぽ 令和8年度 都道府県単位保険料率（2026年3月分から）・介護保険料率 1.62%',
+    url: 'https://www.kyoukaikenpo.or.jp/g7/cat330/sb3130/r08/260216/',
+    checked: DATA_CHECKED, status: 'primary'
+  }
+];
+
+// 子ども・子育て支援金率。% の 100 倍
+const CHILD_SUPPORT = {
+  rate: 23, startMonth: '2026-04',
+  name: '子ども・子育て支援金率 0.23%（協会けんぽ、2026年4月分から）',
+  url: 'https://www.kyoukaikenpo.or.jp/g7/cat330/sb3130/r08/260216/',
+  checked: DATA_CHECKED, status: 'partial',
+  note: '率と開始月は確認済み。本人負担が半分であること、明細での端数処理は一次資料で未確認（健康保険と同じと仮定）'
+};
+
+const CARE_AGE = {
+  name: '介護保険料は 40 歳になった月から 65 歳になる月の前月まで（「なった日」は誕生日の前日）',
+  url: 'https://www.kyoukaikenpo.or.jp/shibu/ibaraki/public_relations/009/index.html',
+  checked: '2026-11-29', status: 'primary'
+};
+
+const HALF_AND_ROUNDING = {
+  name: '本人負担 = 標準報酬月額 × 料率 ÷ 2。50銭以下は切り捨て、50銭を超えたら切り上げ（特約があればそれによる）',
+  url: 'https://www.nenkin.go.jp/service/kounen/hokenryo/nofu/20121026.html',
+  checked: '2026-11-29', status: 'primary'
+};
+
+// 健康保険法 第40条第1項。[標準報酬月額, 報酬月額の下限]
+const HEALTH_GRADES = {
+  value: [
+    [58000, 0], [68000, 63000], [78000, 73000], [88000, 83000], [98000, 93000],
+    [104000, 101000], [110000, 107000], [118000, 114000], [126000, 122000], [134000, 130000],
+    [142000, 138000], [150000, 146000], [160000, 155000], [170000, 165000], [180000, 175000],
+    [190000, 185000], [200000, 195000], [220000, 210000], [240000, 230000], [260000, 250000],
+    [280000, 270000], [300000, 290000], [320000, 310000], [340000, 330000], [360000, 350000],
+    [380000, 370000], [410000, 395000], [440000, 425000], [470000, 455000], [500000, 485000],
+    [530000, 515000], [560000, 545000], [590000, 575000], [620000, 605000], [650000, 635000],
+    [680000, 665000], [710000, 695000], [750000, 730000], [790000, 770000], [830000, 810000],
+    [880000, 855000], [930000, 905000], [980000, 955000], [1030000, 1005000], [1090000, 1055000],
+    [1150000, 1115000], [1210000, 1175000], [1270000, 1235000], [1330000, 1295000], [1390000, 1355000]
+  ],
+  name: '健康保険の標準報酬月額（第1級 58,000円〜第50級 1,390,000円）',
+  url: 'https://laws.e-gov.go.jp/law/211AC0000000070',
+  sourceNote: '健康保険法 第40条第1項',
+  checked: '2026-11-29', status: 'primary'
+};
+
+const STANDARD_DECIDED = {
+  name: '標準報酬月額は、原則 4〜6 月の報酬の平均で決まり（定時決定）、大きく変わったときは随時改定。今月の給与だけでは決まらない',
+  url: 'https://www.nenkin.go.jp/service/kounen/hokenryo/hoshu/20150515-02.html',
+  checked: '2026-11-29', status: 'primary'
+};
+
+// ---------------------------------------------------------------------------
+// 厚生年金。率は % の 100 倍
+const PENSION = {
+  rate: 1830, min: 88000, max: 650000,
+  name: '厚生年金保険料率 18.3%、標準報酬月額は 88,000円〜650,000円',
+  url: 'https://laws.e-gov.go.jp/law/329AC0000000115',
+  sourceNote: '厚生年金保険法 第81条第4項・第20条。上限 650,000 円は https://www.nenkin.go.jp/service/kounen/hokenryo/ryogaku/ryogakuhyo/20200825.html',
+  checked: '2026-11-29', status: 'primary'
+};
+
+// ---------------------------------------------------------------------------
+// 源泉所得税（月額表・甲欄）の近似: 電算機計算の特例（令和8年分）
+const WITHHOLDING = {
+  year: 2026,
+  // 第1表 給与所得控除 [この額以下, 率(%), 加算額]。1円未満切り上げ
+  salary: [[158333, 0, 54167], [299999, 30, 6667], [549999, 20, 36667], [708330, 10, 91667], [null, 0, 162500]],
+  // 第2表 配偶者（特別）控除・扶養控除 1人あたり
+  perDependent: 31667,
+  // 第3表 基礎控除 [この額以下, 控除額]
+  basic: [[2120833, 48334], [2162499, 40000], [2204166, 26667], [2245833, 13334], [null, 0]],
+  // 第4表 税額 [課税給与所得金額がこの額以下, 率（1000分の1%）, 控除額]。10円未満四捨五入
+  tax: [[162500, 5105, 0], [275000, 10210, 8296], [579166, 20420, 36374], [750000, 23483, 54113],
+    [1500000, 33693, 130688], [3333333, 40840, 237893]],
+  name: '月額表の甲欄を適用する給与等に対する税額の電算機計算の特例（令和8年分）',
+  url: 'https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/denshi_01.pdf',
+  tableUrl: 'https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/01.htm',
+  sourceNote: '算式の全文は PDF にあり、作者は全文を読んでいない。検索に出た抜粋・所得税法 第28条・第86条・第89条の年額÷12・公式の計算例 1 件（59,470円）で突き合わせた',
+  checked: '2026-11-29', status: 'partial',
+  note: '多くの会社は「月額表」（税額表）で引く。月額表は金額の幅ごとの表なので、この算式と数十〜数百円ずれることがある'
+};
+
+const COMMUTE_LIMIT = {
+  value: 150000,
+  name: '通勤手当の非課税限度額（電車・バス）1か月 15 万円',
+  url: 'https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2582.htm',
+  checked: '2026-11-29', status: 'primary',
+  note: '車・自転車で通う人の非課税限度は距離で変わる。このツールは通勤手当を全額非課税として扱う（15万円まで）'
+};
+
+// ---- core/util.js
+// 小さな道具（依存なし）
+
+// 50銭以下は切り捨て、50銭を超えたら切り上げ（社会保険料・雇用保険料の本人負担の端数処理）。
+// num / den を整数のまま丸める（小数の誤差を避ける）。
+function roundHalfDown(num, den) {
+  const q = Math.floor(num / den);
+  const rem = num - q * den;
+  return 2 * rem > den ? q + 1 : q;
+}
+
+function yen(n) {
+  if (n === null || n === undefined || !isFinite(n)) return '—';
+  const r = Math.round(n * 100) / 100;
+  const s = Math.abs(r).toLocaleString('ja-JP', { maximumFractionDigits: 2 });
+  return (r < 0 ? '−' : '') + s + '円';
+}
+
+function num(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  const s = String(v).replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/[,，円\s]/g, '').replace(/[−ー－]/g, '-');
+  if (s === '' || !/^-?\d+(\.\d+)?$/.test(s)) return null;
+  return Number(s);
+}
+
+function isDate(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'));
+}
+
+function monthOf(dateStr) { return dateStr.slice(0, 7); }
+
+function addMonths(ym, k) {
+  let y = Number(ym.slice(0, 4));
+  let m = Number(ym.slice(5, 7)) + k;
+  while (m < 1) { m += 12; y -= 1; }
+  while (m > 12) { m -= 12; y += 1; }
+  return y + '-' + (m < 10 ? '0' : '') + m;
+}
+
+function prevDay(dateStr) {
+  const d = new Date(Date.parse(dateStr + 'T00:00:00Z') - 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+function normalizePrefecture(name) {
+  if (name === null || name === undefined) return null;
+  let s = String(name).replace(/\s+/g, '');
+  if (s !== '北海道' && s.length > 2 && /[都府県]$/.test(s)) s = s.slice(0, -1);
+  return s;
+}
+
+function src(item) {
+  return { name: item.name, url: item.url, checked: item.checked, status: item.status, note: item.sourceNote || item.note || null };
+}
+
+// ---- core/checks.js
+// 給与明細の検算。どの関数も、入力（明細の数字）を受け取り、結果（CheckResult）を 1 つ返す。
+// 結果の status:
+//   'ok'      … 規則どおり（または規則より多い）
+//   'diff'    … 一次資料で確認した規則より少ない・合わない。会社に確認してほしい
+//   'confirm' … 近似のため、または事情しだいで正しいこともあるため、断定しない。会社に確認してほしい
+//   'skip'    … 入力が足りない、対象外
+// どの結果にも、計算式（formula）・出典（sources）・近似かどうか（approximate）を付ける。
+// このツールは法的な判断をしない。「違法」「未払い」とは書かない。
+
+
+
+const SUPPORTED_KINDS = ['commute', 'family', 'attendance', 'housing', 'separation', 'education', 'fixedOvertime', 'other'];
+
+function result(id, title, fields) {
+  return Object.assign({
+    id, title, status: 'skip', approximate: false,
+    actual: null, expected: null, difference: null,
+    formula: '', message: '', ask: null, sources: []
+  }, fields);
+}
+
+// ---------------------------------------------------------------------------
+// 入力の整理
+
+function normalizePayslip(input) {
+  const i = input || {};
+  const hours = i.hours || {};
+  const pay = i.pay || {};
+  const ded = i.deductions || {};
+  const allowances = (i.allowances || []).map((a) => ({
+    name: a.name || '', amount: num(a.amount) || 0,
+    kind: SUPPORTED_KINDS.indexOf(a.kind) >= 0 ? a.kind : 'other'
+  }));
+  const p = {
+    prefecture: normalizePrefecture(i.prefecture),
+    periodStart: i.periodStart || null,
+    periodEnd: i.periodEnd || null,
+    payDate: i.payDate || null,
+    wageType: i.wageType || 'hourly',
+    hourlyWage: num(i.hourlyWage),
+    dailyWage: num(i.dailyWage),
+    dailyHours: num(i.dailyHours),
+    monthlyWage: num(i.monthlyWage),
+    monthlyAvgHours: num(i.monthlyAvgHours),
+    allowances,
+    hours: {
+      regular: num(hours.regular), overtime: num(hours.overtime) || 0,
+      lateNight: num(hours.lateNight) || 0, holiday: num(hours.holiday) || 0
+    },
+    pay: {
+      base: num(pay.base), overtime: num(pay.overtime), lateNight: num(pay.lateNight),
+      holiday: num(pay.holiday), other: num(pay.other) || 0
+    },
+    grossReported: num(i.grossReported),
+    netReported: num(i.netReported),
+    deductions: {
+      health: num(ded.health), care: num(ded.care), childSupport: num(ded.childSupport),
+      pension: num(ded.pension), employment: num(ded.employment), incomeTax: num(ded.incomeTax),
+      residentTax: num(ded.residentTax), other: num(ded.other)
+    },
+    age: num(i.age),
+    insurer: i.insurer || 'kyoukai',
+    standardMonthly: num(i.standardMonthly),
+    dependents: num(i.dependents),
+    taxColumn: i.taxColumn || 'kou',
+    business: i.business || 'general'
+  };
+  if (p.periodEnd && !p.periodStart) p.periodStart = p.periodEnd;
+  if (p.periodStart && !p.periodEnd) p.periodEnd = p.periodStart;
+  if (!p.payDate && p.periodEnd) p.payDate = p.periodEnd;
+  if (p.pay.base === null && p.wageType === 'hourly' && p.hourlyWage !== null && p.hours.regular !== null) {
+    p.pay.base = Math.round(p.hourlyWage * p.hours.regular);
+  }
+  if (p.pay.base === null && p.wageType === 'monthly' && p.monthlyWage !== null) p.pay.base = p.monthlyWage;
+  p.allowanceTotal = allowances.reduce((s, a) => s + a.amount, 0);
+  p.commute = allowances.filter((a) => a.kind === 'commute').reduce((s, a) => s + a.amount, 0);
+  p.grossComputed = (p.pay.base || 0) + (p.pay.overtime || 0) + (p.pay.lateNight || 0) + (p.pay.holiday || 0) +
+    p.pay.other + p.allowanceTotal;
+  p.gross = p.grossReported !== null ? p.grossReported : p.grossComputed;
+  return p;
+}
+
+function allowancesExcept(p, kinds) {
+  return p.allowances.filter((a) => kinds.indexOf(a.kind) < 0).reduce((s, a) => s + a.amount, 0);
+}
+
+// 時間あたりの額。kinds に入っている種類の手当は入れない。
+// 戻り値 { value, formula } または null（入力が足りない）
+function hourlyEquivalent(p, excludedKinds) {
+  const extra = allowancesExcept(p, excludedKinds.concat(['fixedOvertime']));
+  if (p.wageType === 'monthly') {
+    if (p.monthlyWage === null || !p.monthlyAvgHours) return null;
+    return {
+      value: (p.monthlyWage + extra) / p.monthlyAvgHours,
+      formula: '(月給 ' + yen(p.monthlyWage) + (extra ? ' + 手当 ' + yen(extra) : '') + ') ÷ 1か月平均所定労働時間 ' + p.monthlyAvgHours + '時間'
+    };
+  }
+  let base;
+  let f;
+  if (p.wageType === 'daily') {
+    if (p.dailyWage === null || !p.dailyHours) return null;
+    base = p.dailyWage / p.dailyHours;
+    f = '日給 ' + yen(p.dailyWage) + ' ÷ 1日の所定労働時間 ' + p.dailyHours + '時間';
+  } else {
+    if (p.hourlyWage === null) return null;
+    base = p.hourlyWage;
+    f = '時給 ' + yen(p.hourlyWage);
+  }
+  if (extra && p.hours.regular) {
+    return { value: base + extra / p.hours.regular, formula: f + ' + 手当 ' + yen(extra) + ' ÷ 所定内 ' + p.hours.regular + '時間' };
+  }
+  return { value: base, formula: f };
+}
+
+// ---------------------------------------------------------------------------
+// 最低賃金
+
+// その日に使われる地域別最低賃金。{ amount, start, fiscal, startKnown, scheduled } または null
+function minimumWageAt(prefecture, date) {
+  const pref = normalizePrefecture(prefecture);
+  const periods = MINIMUM_WAGES[pref];
+  if (!periods || !isDate(date)) return null;
+  let found = null;
+  for (const per of periods) {
+    if (per.start === null || date >= per.start) found = per;
+  }
+  if (!found) return null;
+  return Object.assign({}, found, { scheduled: found.start !== null && found.start > MINIMUM_WAGE_SOURCE.checked });
+}
+
+// 期間 [start, end] にかかる最低賃金の区切り。[{ amount, from, to, startKnown, fiscal }]
+function minimumWagePeriods(prefecture, start, end) {
+  const pref = normalizePrefecture(prefecture);
+  const periods = MINIMUM_WAGES[pref];
+  if (!periods || !isDate(start) || !isDate(end)) return [];
+  const out = [];
+  for (let k = 0; k < periods.length; k++) {
+    const per = periods[k];
+    const from = per.start;
+    const to = k + 1 < periods.length ? prevDay(periods[k + 1].start) : null;
+    if ((from === null || end >= from) && (to === null || start <= to)) {
+      out.push({ amount: per.amount, from, to, startKnown: per.startKnown, fiscal: per.fiscal,
+        scheduled: from !== null && from > MINIMUM_WAGE_SOURCE.checked });
+    }
+  }
+  return out;
+}
+
+function checkMinimumWage(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const sources = [src(MINIMUM_WAGE_SOURCE), src(MINIMUM_WAGE_METHOD), src(MINIMUM_WAGE_EXCLUDED)];
+  const r = (f) => result('minimumWage', '最低賃金', Object.assign({ sources }, f));
+  if (PREFECTURES.indexOf(p.prefecture) < 0) return r({ message: '都道府県が分からないので、最低賃金と比べられません。' });
+  if (!p.periodStart) return r({ message: '働いた期間（または支給日）が分からないので、どの年度の最低賃金かを決められません。' });
+  const eq = hourlyEquivalent(p, MINIMUM_WAGE_EXCLUDED.kinds);
+  if (!eq) return r({ message: '時給（月給なら月給と 1 か月平均所定労働時間、日給なら日給と 1 日の所定労働時間）を入れてください。' });
+  const periods = minimumWagePeriods(p.prefecture, p.periodStart, p.periodEnd);
+  if (!periods.length) {
+    return r({ message: 'この期間の最低賃金はデータにありません（収録は令和7年度の額と令和8年度の額だけです）。', formula: eq.formula });
+  }
+  const v = Math.floor(eq.value * 100) / 100;
+  const lines = periods.map((per) => {
+    const range = per.from && per.to ? per.from + '〜' + per.to : per.from ? per.from + ' から' : per.to + ' まで';
+    return p.prefecture + ' ' + range + ' ' + yen(per.amount) + (per.scheduled ? '（発効予定）' : '');
+  });
+  const below = periods.filter((per) => eq.value < per.amount);
+  const unknownStart = periods.some((per) => !per.startKnown && p.periodStart < '2026-04-01');
+  const formula = eq.formula + ' = 時間あたり ' + yen(v) + '。比べる最低賃金: ' + lines.join(' / ') +
+    '。通勤手当・家族手当・精皆勤手当・残業などの割増分は入れない';
+  const ask = '特定（産業別）最低賃金が適用される仕事か、最低賃金の減額の特例を受けているか';
+  const noteSpecific = '特定（産業別）最低賃金がある業種では、それより高い額になることがあります。';
+  if (!below.length) {
+    return r({
+      status: unknownStart ? 'confirm' : 'ok', approximate: unknownStart, actual: v, expected: Math.max.apply(null, periods.map((x) => x.amount)),
+      difference: Math.round((v - Math.max.apply(null, periods.map((x) => x.amount))) * 100) / 100, formula,
+      message: '時間あたり ' + yen(v) + ' は、地域別最低賃金以上です。' + noteSpecific +
+        (unknownStart ? ' ただし、2026年4月より前の期間は、前の額がいつから使われていたかをデータで確認できていません。' : ''),
+      ask: unknownStart ? '2026年3月以前の期間の最低賃金の額' : null
+    });
+  }
+  const worst = below.reduce((a, b) => (b.amount > a.amount ? b : a));
+  const short = Math.round((worst.amount - eq.value) * 100) / 100;
+  const hrs = p.hours.regular;
+  const partial = periods.length > 1;
+  let msg = '時間あたり ' + yen(v) + ' は、' + p.prefecture + 'の最低賃金 ' + yen(worst.amount) +
+    (worst.from ? '（' + worst.from + ' から）' : '') + 'より 1 時間あたり ' + yen(short) + ' 少なく見えます。';
+  if (partial) msg += ' この期間の途中で最低賃金が変わっています（' + lines.join(' / ') + '）。新しい額の日からの分は、新しい額以上である必要があります。';
+  if (hrs && !partial) msg += ' 所定内 ' + hrs + '時間なら、差は合計で約 ' + yen(Math.round(short * hrs)) + 'の目安です。';
+  msg += ' 勤務時間の数え方や手当の扱いで変わることがあるので、会社に確認してください。' + noteSpecific;
+  return r({
+    status: unknownStart || worst.scheduled ? 'confirm' : 'diff', approximate: false,
+    actual: v, expected: worst.amount, difference: -short, formula, message: msg,
+    ask: '時給（時間あたりの賃金）が' + p.prefecture + 'の最低賃金 ' + yen(worst.amount) + ' 以上になっているか。' + ask
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 割増賃金
+
+function premiumBaseHourly(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  return hourlyEquivalent(p, PREMIUM_BASE_EXCLUDED.kinds);
+}
+
+function premiumSources() { return [src(PREMIUM_RATES), src(PREMIUM_BASE_EXCLUDED)]; }
+
+function premiumPrecheck(p, id, title, hours, paid, label) {
+  const sources = premiumSources();
+  if (!hours) return result(id, title, { sources, message: label + 'の時間がないので、見ていません。' });
+  const base = premiumBaseHourly(p);
+  if (!base) return result(id, title, { sources, message: '時給（または月給と 1 か月平均所定労働時間）がないので、割増の基礎になる額を出せません。' });
+  if (paid === null) {
+    return result(id, title, {
+      sources, status: 'confirm', formula: '割増の基礎 ' + base.formula + ' = ' + yen(Math.floor(base.value * 100) / 100),
+      message: label + 'の時間 ' + hours + '時間がありますが、明細に' + label + 'の手当の額がありません（入力がありません）。',
+      ask: label + 'の手当が、どの欄に、いくら含まれているか'
+    });
+  }
+  return { base };
+}
+
+function fixedOvertimeAmount(p) {
+  return p.allowances.filter((a) => a.kind === 'fixedOvertime').reduce((s, a) => s + a.amount, 0);
+}
+
+function checkOvertime(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const h = p.hours.overtime;
+  const fixed = fixedOvertimeAmount(p);
+  const paid0 = p.pay.overtime;
+  const paid = paid0 === null && fixed ? 0 : paid0;
+  const pre = premiumPrecheck(p, 'overtime', '残業（法定時間外）の割増', h, paid, '残業');
+  if (pre.id) return pre;
+  const b = pre.base.value;
+  const within = Math.min(h, 60);
+  const over = Math.max(h - 60, 0);
+  const expected = Math.round(b * (within * (100 + PREMIUM_RATES.overtime) + over * (100 + PREMIUM_RATES.overtimeOver60)) / 100);
+  const all25 = Math.round(b * h * 1.25);
+  const tol = Math.ceil(h * 1.5 * 0.5) + 1;
+  const got = paid + fixed;
+  const formula = '割増の基礎 ' + pre.base.formula + ' = ' + yen(Math.floor(b * 100) / 100) + '。' +
+    yen(Math.floor(b * 100) / 100) + ' × (1.25 × ' + within + '時間' + (over ? ' + 1.5 × ' + over + '時間（60時間を超えた分）' : '') + ') = ' + yen(expected) +
+    '（残業手当に、通常の賃金の 100% 分も含まれている前提）';
+  const base = {
+    sources: premiumSources(), actual: got, expected, difference: got - expected, formula,
+    approximate: false
+  };
+  const askCommon = '明細の残業時間が「法定時間外」（1日8時間・週40時間を超えた分）か、会社の所定時間を超えただけの分か';
+  if (fixed) {
+    return result('overtime', '残業（法定時間外）の割増', Object.assign(base, {
+      status: got + tol >= expected ? 'confirm' : 'diff',
+      message: '固定残業代（' + yen(fixed) + '）があります。固定残業代と残業手当の合計 ' + yen(got) + ' を、規則どおりの額 ' + yen(expected) +
+        ' と比べました。' + (got + tol >= expected ? '合計は足りていますが、' : '合計が ' + yen(expected - got) + ' 少なく見えます。') +
+        '固定残業代が何時間分か、超えた分が払われているかは契約しだいです。',
+      ask: '固定残業代が何時間分の残業代か、それを超えた分はどう払われるか。' + askCommon
+    }));
+  }
+  if (got + tol >= expected) {
+    return result('overtime', '残業（法定時間外）の割増', Object.assign(base, {
+      status: 'ok',
+      message: '残業手当 ' + yen(got) + ' は、規則どおりの額 ' + yen(expected) + ' 以上です（' + tol + '円までの端数の差は同じとみなします）。'
+    }));
+  }
+  let why = '';
+  if (over > 0 && Math.abs(got - all25) <= tol) why = ' 60時間を超えた ' + over + '時間も 1.25 倍で計算した額（' + yen(all25) + '）と一致します。60時間を超えた分は 1.5 倍です。';
+  else if (Math.abs(got - Math.round(b * h)) <= tol) why = ' 割増なし（1.0 倍）で計算した額と一致します。';
+  return result('overtime', '残業（法定時間外）の割増', Object.assign(base, {
+    status: 'diff',
+    message: '残業手当 ' + yen(got) + ' は、規則どおりの額 ' + yen(expected) + ' より ' + yen(expected - got) + ' 少なく見えます。' + why +
+      ' 会社が所定時間を超えた分だけを残業にしている場合などで変わるので、会社に確認してください。',
+    ask: askCommon + '。60時間を超えた分の割増率'
+  }));
+}
+
+function checkLateNight(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const h = p.hours.lateNight;
+  const pre = premiumPrecheck(p, 'lateNight', '深夜（午後10時〜午前5時）の割増', h, p.pay.lateNight, '深夜');
+  if (pre.id) return pre;
+  const b = pre.base.value;
+  const expected = Math.round(b * h * PREMIUM_RATES.lateNight / 100);
+  const tol = Math.ceil(h * 0.25 * 0.5) + 1;
+  const got = p.pay.lateNight;
+  const bv = Math.floor(b * 100) / 100;
+  const base = {
+    sources: premiumSources(), actual: got, expected, difference: got - expected, approximate: false,
+    formula: '割増の基礎 ' + pre.base.formula + ' = ' + yen(bv) + '。' + yen(bv) + ' × 0.25 × ' + h + '時間 = ' + yen(expected) +
+      '（深夜手当が割増分 25% だけの前提。深夜の時間の 100% 分は基本給や残業手当で払われているとみなす）'
+  };
+  if (got + tol >= expected) {
+    return result('lateNight', '深夜（午後10時〜午前5時）の割増', Object.assign(base, {
+      status: 'ok', message: '深夜手当 ' + yen(got) + ' は、割増分 25% の額 ' + yen(expected) + ' 以上です。'
+    }));
+  }
+  const rate = b * h > 0 ? Math.round(got / (b * h) * 1000) / 10 : 0;
+  return result('lateNight', '深夜（午後10時〜午前5時）の割増', Object.assign(base, {
+    status: 'diff',
+    message: '深夜手当 ' + yen(got) + ' は、割増分 25% の額 ' + yen(expected) + ' より ' + yen(expected - got) + ' 少なく見えます（およそ ' + rate + '% 分）。' +
+      ' 深夜の割増が別の欄（残業手当など）に含まれている場合もあるので、会社に確認してください。',
+    ask: '深夜（午後10時〜午前5時）の割増がどの欄に、何 % で払われているか'
+  }));
+}
+
+function checkHoliday(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const h = p.hours.holiday;
+  const pre = premiumPrecheck(p, 'holiday', '法定休日の割増', h, p.pay.holiday, '休日');
+  if (pre.id) return pre;
+  const b = pre.base.value;
+  const bv = Math.floor(b * 100) / 100;
+  const expected = Math.round(b * h * (100 + PREMIUM_RATES.holiday) / 100);
+  const tol = Math.ceil(h * 1.35 * 0.5) + 1;
+  const got = p.pay.holiday;
+  const base = {
+    sources: premiumSources(), actual: got, expected, difference: got - expected, approximate: false,
+    formula: '割増の基礎 ' + pre.base.formula + ' = ' + yen(bv) + '。' + yen(bv) + ' × 1.35 × ' + h + '時間 = ' + yen(expected) +
+      '（法定休日（週1日の休日）に働いた時間の前提）'
+  };
+  if (got + tol >= expected) {
+    return result('holiday', '法定休日の割増', Object.assign(base, {
+      status: 'ok', message: '休日手当 ' + yen(got) + ' は、規則どおりの額 ' + yen(expected) + ' 以上です。'
+    }));
+  }
+  const as125 = Math.round(b * h * 1.25);
+  return result('holiday', '法定休日の割増', Object.assign(base, {
+    status: 'diff',
+    message: '休日手当 ' + yen(got) + ' は、法定休日の額 ' + yen(expected) + ' より ' + yen(expected - got) + ' 少なく見えます。' +
+      (Math.abs(got - as125) <= tol ? ' 1.25 倍で計算した額と一致します。会社の休日（所定休日）の扱いなら 1.25 倍のこともあります。' : '') +
+      ' 働いた日が「法定休日」か「会社の所定休日」かで率が変わるので、会社に確認してください。',
+    ask: '休日に働いた日が法定休日か、会社の所定休日か'
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// 社会保険
+
+function standardFromPay(pay) {
+  const g = HEALTH_GRADES.value;
+  let idx = 0;
+  for (let k = 0; k < g.length; k++) if (pay >= g[k][1]) idx = k;
+  return { standard: g[idx][0], grade: idx + 1 };
+}
+
+function gradeIndex(standard) {
+  const g = HEALTH_GRADES.value;
+  for (let k = 0; k < g.length; k++) if (g[k][0] === standard) return k;
+  return -1;
+}
+
+function healthRateSet(premiumMonth) {
+  for (const r of HEALTH_RATES) if (premiumMonth >= r.startMonth && premiumMonth <= r.endMonth) return r;
+  return null;
+}
+
+function healthRate(prefecture, premiumMonth) {
+  const set = healthRateSet(premiumMonth);
+  const k = PREFECTURES.indexOf(normalizePrefecture(prefecture));
+  if (!set || k < 0) return null;
+  return { health: set.value[k], care: set.care, set };
+}
+
+// 標準報酬月額と保険料の月から、本人負担の内訳を出す（協会けんぽ）。
+function healthPremium(prefecture, premiumMonth, standard, opts) {
+  const o = opts || {};
+  const r = healthRate(prefecture, premiumMonth);
+  if (!r) return null;
+  const health = roundHalfDown(standard * r.health, 20000);
+  const care = o.care ? roundHalfDown(standard * r.care, 20000) : 0;
+  const child = premiumMonth >= CHILD_SUPPORT.startMonth ? roundHalfDown(standard * CHILD_SUPPORT.rate, 20000) : 0;
+  return { health, care, child, rates: r };
+}
+
+function socialSkip(p, id, title, sources) {
+  if (p.insurer === 'none') return result(id, title, { sources, message: '社会保険に入っていない、として見ていません。' });
+  if (p.insurer === 'kumiai') {
+    return result(id, title, { sources, message: '健康保険組合の料率は組合ごとに違うので、このツールでは見ていません（厚生年金は見ます）。',
+      ask: '加入している健康保険組合の料率' });
+  }
+  return null;
+}
+
+function careMode(p) {
+  if (p.age === null) return 'unknown';
+  if (p.age === 40 || p.age === 64 || p.age === 65) return 'boundary';
+  return p.age >= 40 && p.age < 65 ? 'yes' : 'no';
+}
+
+function checkHealthInsurance(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const title = '健康保険・介護保険・子ども・子育て支援金（協会けんぽ）';
+  const sources = [src(HEALTH_RATES[1]), src(HEALTH_RATES[0]), src(CHILD_SUPPORT), src(CARE_AGE), src(HALF_AND_ROUNDING), src(HEALTH_GRADES), src(STANDARD_DECIDED)];
+  const skip = socialSkip(p, 'health', title, sources);
+  if (skip) return skip;
+  const d = p.deductions;
+  if (d.health === null || (d.health === 0 && !d.care && !d.childSupport)) {
+    return result('health', title, { sources, message: '健康保険の控除がないので、見ていません（社会保険に入っていない場合もあります）。' });
+  }
+  if (PREFECTURES.indexOf(p.prefecture) < 0 || !p.payDate) {
+    return result('health', title, { sources, message: '都道府県と支給日がないので、料率を決められません。' });
+  }
+  const actual = d.health + (d.care || 0) + (d.childSupport || 0);
+  const payMonth = monthOf(p.payDate);
+  const months = [addMonths(payMonth, -1), payMonth].filter((m) => healthRateSet(m));
+  if (!months.length) return result('health', title, { sources, message: 'この支給月の料率はデータにありません（収録は 2025年3月分〜2027年2月分）。' });
+  const cm = careMode(p);
+  const careOptions = cm === 'yes' ? [true] : cm === 'no' ? [false] : [true, false];
+  const estimated = p.standardMonthly === null;
+  let center;
+  if (estimated) center = standardFromPay(p.gross);
+  else {
+    const gi = gradeIndex(p.standardMonthly);
+    if (gi < 0) return result('health', title, { sources, message: '標準報酬月額 ' + yen(p.standardMonthly) + ' は、健康保険の等級表にない額です。明細の記載をもう一度見てください。' });
+    center = { standard: p.standardMonthly, grade: gi + 1 };
+  }
+  const offsets = estimated ? [0, -1, 1, -2, 2] : [0];
+  const g = HEALTH_GRADES.value;
+  const childSeparate = d.childSupport !== null;
+  const candidates = [];
+  for (const off of offsets) {
+    const gi = center.grade - 1 + off;
+    if (gi < 0 || gi >= g.length) continue;
+    const std = g[gi][0];
+    for (const m of months) {
+      for (const care of careOptions) {
+        const hp = healthPremium(p.prefecture, m, std, { care });
+        const withChild = hp.health + hp.care + hp.child;
+        const noChild = hp.health + hp.care;
+        const opts = hp.child && !childSeparate ? [[withChild, true], [noChild, false]] : [[withChild, hp.child > 0]];
+        for (const [total, childIn] of opts) {
+          candidates.push({ off, std, m, care, total, childIn, hp, tol: 1 + (care ? 1 : 0) + (childIn ? 1 : 0) });
+        }
+      }
+    }
+  }
+  const main = candidates[0];
+  const formulaOf = (c) => {
+    const rt = c.hp.rates;
+    let s = '標準報酬月額 ' + yen(c.std) + (estimated ? '（今月の総支給 ' + yen(p.gross) + ' から見た見当）' : '') + '、' + c.m + '分の料率: ' +
+      '健康保険 ' + yen(c.std) + ' × ' + (rt.health / 100).toFixed(2) + '% ÷ 2 = ' + yen(c.hp.health);
+    if (c.care) s += '、介護保険 ' + yen(c.std) + ' × ' + (rt.care / 100).toFixed(2) + '% ÷ 2 = ' + yen(c.hp.care);
+    if (c.childIn) s += '、支援金 ' + yen(c.std) + ' × 0.23% ÷ 2 = ' + yen(c.hp.child);
+    return s + '。合計 ' + yen(c.total) + '（50銭以下切り捨て）';
+  };
+  const match = candidates.filter((c) => Math.abs(c.total - actual) <= c.tol);
+  const exact = match.filter((c) => c.off === 0);
+  const childPartial = (c) => c.childIn || c.hp.child > 0;
+  const notes = [];
+  if (months.length > 1) notes.push('保険料は前の月の分を今月の給与から引く会社が多いので、' + months.join('分・') + '分の両方の料率で見ています。');
+  if (cm === 'unknown') notes.push('年齢がないので、介護保険があってもなくても合うかを見ています。');
+  if (cm === 'boundary') notes.push('40歳・65歳になる前後の月は、誕生日しだいで介護保険の有無が変わるので、両方で見ています。');
+  if (exact.length) {
+    const c = exact[0];
+    return result('health', title, {
+      sources, status: 'ok', approximate: estimated || childPartial(c), actual, expected: c.total, difference: actual - c.total,
+      formula: formulaOf(c),
+      message: '控除額 ' + yen(actual) + ' は、規則どおりの額と合います。' + notes.join(' ') +
+        (childPartial(c) ? ' 子ども・子育て支援金の本人負担・端数は、一次資料で未確認のため近似です。' : '') +
+        (!c.childIn && c.hp.child ? ' 支援金（2026年4月分から）が含まれていない額と合いました。支援金が別の欄にないか見てください。' : '') +
+        (estimated ? ' 標準報酬月額は見当です。明細か「標準報酬決定通知」で確かめてください。' : '')
+    });
+  }
+  if (match.length) {
+    const c = match[0];
+    return result('health', title, {
+      sources, status: 'confirm', approximate: true, actual, expected: main.total, difference: actual - main.total,
+      formula: formulaOf(main) + '。明細の額は ' + formulaOf(c),
+      message: '控除額 ' + yen(actual) + ' は、今月の給与から見た等級（' + yen(main.std) + '）ではなく、' + Math.abs(c.off) + ' 等級' + (c.off < 0 ? '下' : '上') +
+        'の ' + yen(c.std) + ' で計算した額と合います。標準報酬月額は 4〜6 月の平均などで決まるので、今月の給与と違う等級でも正しいことがよくあります。' + notes.join(' '),
+      ask: '自分の標準報酬月額（いくらの等級か）'
+    });
+  }
+  // 合わないときの手がかり
+  let hint = '';
+  const std = main.std;
+  const other = HEALTH_RATES.filter((s) => s !== main.hp.rates.set)[0];
+  const kPref = PREFECTURES.indexOf(p.prefecture);
+  if (other) {
+    const old = roundHalfDown(std * other.value[kPref], 20000) + (main.care ? roundHalfDown(std * other.care, 20000) : 0) + (main.childIn ? main.hp.child : 0);
+    if (Math.abs(old - actual) <= 2) hint = ' 別の年度の料率（' + other.name + '）で計算した額と合います。';
+  }
+  if (!hint && Math.abs(main.total * 2 - actual) <= 3) hint = ' 折半しない（会社負担分も含めた）額と合います。';
+  if (!hint) {
+    for (let k = 0; k < PREFECTURES.length; k++) {
+      const set = main.hp.rates.set;
+      const t = roundHalfDown(std * set.value[k], 20000) + (main.care ? roundHalfDown(std * set.care, 20000) : 0) + (main.childIn ? main.hp.child : 0);
+      if (k !== kPref && Math.abs(t - actual) <= 1) { hint = ' ' + PREFECTURES[k] + 'の料率で計算した額と合います（会社の所在地の料率が使われます）。'; break; }
+    }
+  }
+  return result('health', title, {
+    sources, status: estimated ? 'confirm' : 'diff', approximate: estimated, actual, expected: main.total, difference: actual - main.total,
+    formula: formulaOf(main),
+    message: '控除額 ' + yen(actual) + ' は、規則どおりの額 ' + yen(main.total) + ' と ' + yen(Math.abs(actual - main.total)) + (actual > main.total ? ' 多く' : ' 少なく') + '見えます。' + hint +
+      (estimated ? ' 標準報酬月額が分からないので見当で比べています。' : '') + ' 健康保険組合に入っている場合や、会社の所在地が別の都道府県の場合は料率が違います。' + notes.join(' '),
+    ask: '標準報酬月額、加入している健康保険（協会けんぽの何支部か、健康保険組合か）'
+  });
+}
+
+function pensionPremium(standard) {
+  const s = Math.min(Math.max(standard, PENSION.min), PENSION.max);
+  return { standard: s, amount: roundHalfDown(s * PENSION.rate, 20000) };
+}
+
+function checkPension(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const title = '厚生年金';
+  const sources = [src(PENSION), src(HALF_AND_ROUNDING), src(STANDARD_DECIDED)];
+  if (p.insurer === 'none') return result('pension', title, { sources, message: '社会保険に入っていない、として見ていません。' });
+  const actual = p.deductions.pension;
+  if (actual === null || actual === 0) return result('pension', title, { sources, message: '厚生年金の控除がないので、見ていません。' });
+  if (p.age !== null && p.age >= 70) return result('pension', title, { sources, message: '70歳以上は厚生年金の保険料がかからないので、見ていません。', status: 'confirm', ask: '70歳以上なのに厚生年金が引かれている理由' });
+  const estimated = p.standardMonthly === null;
+  const center = estimated ? standardFromPay(p.gross) : { standard: p.standardMonthly };
+  const main = pensionPremium(center.standard);
+  const f = (pp, base) => '標準報酬月額 ' + yen(pp.standard) + (estimated && base ? '（今月の総支給 ' + yen(p.gross) + ' から見た見当）' : '') + ' × 18.3% ÷ 2 = ' + yen(pp.amount) + '（50銭以下切り捨て）';
+  if (Math.abs(actual - main.amount) <= 1) {
+    return result('pension', title, { sources, status: 'ok', approximate: estimated, actual, expected: main.amount, difference: actual - main.amount,
+      formula: f(main, true), message: '控除額 ' + yen(actual) + ' は、規則どおりの額と合います。' + (estimated ? ' 標準報酬月額は見当です。' : '') });
+  }
+  if (estimated) {
+    const g = HEALTH_GRADES.value;
+    const gi = standardFromPay(p.gross).grade - 1;
+    for (const off of [-1, 1, -2, 2]) {
+      if (gi + off < 0 || gi + off >= g.length) continue;
+      const pp = pensionPremium(g[gi + off][0]);
+      if (Math.abs(actual - pp.amount) <= 1 && pp.standard !== main.standard) {
+        return result('pension', title, { sources, status: 'confirm', approximate: true, actual, expected: main.amount, difference: actual - main.amount,
+          formula: f(main, true) + '。明細の額は ' + f(pp, false),
+          message: '控除額 ' + yen(actual) + ' は、今月の給与から見た等級ではなく、標準報酬月額 ' + yen(pp.standard) + ' で計算した額と合います。標準報酬月額は 4〜6 月の平均などで決まるので、違っていても正しいことがよくあります。',
+          ask: '自分の標準報酬月額（いくらの等級か）' });
+      }
+    }
+  }
+  return result('pension', title, { sources, status: estimated ? 'confirm' : 'diff', approximate: estimated, actual, expected: main.amount, difference: actual - main.amount,
+    formula: f(main, true),
+    message: '控除額 ' + yen(actual) + ' は、規則どおりの額 ' + yen(main.amount) + ' と ' + yen(Math.abs(actual - main.amount)) + (actual > main.amount ? ' 多く' : ' 少なく') + '見えます。' +
+      (Math.abs(main.amount * 2 - actual) <= 2 ? ' 折半しない額と合います。' : '') + (estimated ? ' 標準報酬月額が分からないので見当で比べています。' : ''),
+    ask: '標準報酬月額' });
+}
+
+// ---------------------------------------------------------------------------
+// 雇用保険
+
+function employmentRateAt(date) {
+  for (const r of EMPLOYMENT_RATES) if (date >= r.start && date <= r.end) return r;
+  return null;
+}
+
+function employmentPremium(wageTotal, date, business) {
+  const r = employmentRateAt(date);
+  if (!r) return null;
+  const rate = r.worker[business || 'general'];
+  return { amount: roundHalfDown(wageTotal * rate, 10000), rate, set: r };
+}
+
+function checkEmploymentInsurance(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const title = '雇用保険';
+  const sources = [src(EMPLOYMENT_RATES[1]), src(EMPLOYMENT_RATES[0]), src(EMPLOYMENT_METHOD)];
+  const actual = p.deductions.employment;
+  if (actual === null || actual === 0) {
+    return result('employment', title, { sources, message: '雇用保険の控除がないので、見ていません（週20時間未満などで入っていない場合もあります）。',
+      ask: actual === 0 && p.hours.regular && p.hours.regular >= 87 ? '雇用保険に入る条件（週20時間以上・31日以上の見込み）にあたるか' : null });
+  }
+  if (!p.payDate) return result('employment', title, { sources, message: '支給日がないので、年度の料率を決められません。' });
+  const main = employmentPremium(p.gross, p.payDate, p.business);
+  if (!main) return result('employment', title, { sources, message: 'この支給日の料率はデータにありません（収録は 2025年4月〜2027年3月）。' });
+  const f = (e) => '賃金の総額 ' + yen(p.gross) + '（通勤手当を含む）× ' + (e.rate / 10) + '/1,000 = ' + yen(p.gross * e.rate / 10000) + ' → ' + yen(e.amount) + '（50銭以下切り捨て）。' + e.set.name;
+  const sw = monthOf(p.payDate) === p.payDate.slice(0, 4) + '-04' || monthOf(p.payDate) === p.payDate.slice(0, 4) + '-05';
+  const otherSet = EMPLOYMENT_RATES.filter((r) => r !== main.set)[0];
+  const otherAmt = otherSet ? roundHalfDown(p.gross * otherSet.worker[p.business], 10000) : null;
+  if (Math.abs(actual - main.amount) <= 1) {
+    return result('employment', title, { sources, status: 'ok', actual, expected: main.amount, difference: actual - main.amount, formula: f(main),
+      message: '控除額 ' + yen(actual) + ' は、規則どおりの額と合います。' + (actual !== main.amount ? ' 1円の差は端数の扱いの違いとみなしました。' : '') });
+  }
+  if (otherAmt !== null && Math.abs(actual - otherAmt) <= 1) {
+    return result('employment', title, { sources, status: sw ? 'confirm' : 'diff', actual, expected: main.amount, difference: actual - main.amount, formula: f(main),
+      message: '控除額 ' + yen(actual) + ' は、' + otherSet.name + 'で計算した額 ' + yen(otherAmt) + ' と合います。支給日 ' + p.payDate + ' の年度の率では ' + yen(main.amount) + ' です。' +
+        (sw ? ' 4〜5月の給与は、締め日しだいで前年度の率になることがあります（一次資料で未確認）。' : ' 料率の切り替え忘れかもしれません。'),
+      ask: '雇用保険料率を今年度（' + main.set.name + '）に切り替えているか' });
+  }
+  const emp = roundHalfDown(p.gross * ({ general: 85, agri: 95, construction: 105 }[p.business] || 85), 10000);
+  return result('employment', title, { sources, status: 'diff', actual, expected: main.amount, difference: actual - main.amount, formula: f(main),
+    message: '控除額 ' + yen(actual) + ' は、規則どおりの額 ' + yen(main.amount) + ' と ' + yen(Math.abs(actual - main.amount)) + (actual > main.amount ? ' 多く' : ' 少なく') + '見えます。' +
+      (Math.abs(actual - emp) <= 1 ? ' 事業主負担の率で計算した額と合います。' : '') + ' 事業の種類（一般・農林水産・建設）でも率が変わります。',
+    ask: '雇用保険料の計算に使っている率と、賃金の総額に何を含めているか' });
+}
+
+// ---------------------------------------------------------------------------
+// 源泉所得税（甲欄）の近似
+
+// 社会保険料等控除後の給与等の金額 a、扶養親族等の数 n から、電算機計算の特例の税額を出す。
+function withholdingTax(a, n) {
+  const t = WITHHOLDING;
+  let sal = 0;
+  for (const row of t.salary) {
+    if (row[0] === null || a <= row[0]) { sal = Math.ceil(a * row[1] / 100) + row[2]; break; }
+  }
+  const dep = t.perDependent * (n || 0);
+  let basic = 0;
+  for (const row of t.basic) if (row[0] === null || a <= row[0]) { basic = row[1]; break; }
+  let b = a - sal - dep - basic;
+  if (b < 0) b = 0;
+  const res = { tax: 0, salaryDeduction: sal, dependentDeduction: dep, basicDeduction: basic, taxable: b, rate: 0, supported: true };
+  if (b === 0) { res.rate = t.tax[0][1]; return res; }
+  for (const row of t.tax) {
+    if (b <= row[0]) {
+      let x = b * row[1] - row[2] * 100000;
+      if (x < 0) x = 0;
+      res.tax = Math.floor((x + 500000) / 1000000) * 10;
+      res.rate = row[1];
+      return res;
+    }
+  }
+  res.supported = false;
+  return res;
+}
+
+function checkIncomeTax(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const title = '所得税（源泉徴収・甲欄）';
+  const sources = [src(WITHHOLDING), src(COMMUTE_LIMIT)];
+  const actual = p.deductions.incomeTax;
+  if (actual === null) return result('incomeTax', title, { sources, message: '所得税の額がないので、見ていません。' });
+  if (p.taxColumn !== 'kou') {
+    return result('incomeTax', title, { sources, approximate: true, message: '乙欄・丙欄（扶養控除等申告書を出していない、日雇いなど）は、このツールでは見ていません。',
+      ask: '扶養控除等申告書を出しているか（出していれば甲欄になる）' });
+  }
+  if (p.payDate && p.payDate.slice(0, 4) !== String(WITHHOLDING.year)) {
+    return result('incomeTax', title, { sources, approximate: true, message: '算式は令和8年分（2026年1〜12月に支払う給与）だけです。支給日 ' + p.payDate + ' は対象外です。' });
+  }
+  const d = p.deductions;
+  const social = (d.health || 0) + (d.care || 0) + (d.childSupport || 0) + (d.pension || 0) + (d.employment || 0);
+  const nonTax = Math.min(p.commute, COMMUTE_LIMIT.value);
+  const a = p.gross - nonTax - social;
+  const n = p.dependents === null ? 0 : p.dependents;
+  const w = withholdingTax(a, n);
+  if (!w.supported) return result('incomeTax', title, { sources, approximate: true, message: '社会保険料等控除後の額が大きすぎて、この算式の範囲外です。' });
+  const tol = Math.max(100, Math.ceil(3000 * w.rate / 100000));
+  const formula = '社会保険料等控除後の額 = 総支給 ' + yen(p.gross) + ' − 非課税の通勤手当 ' + yen(nonTax) + ' − 社会保険料等 ' + yen(social) + ' = ' + yen(a) +
+    '。課税給与所得 = ' + yen(a) + ' − 給与所得控除 ' + yen(w.salaryDeduction) + ' − 扶養控除等 ' + yen(w.dependentDeduction) + '（' + n + '人）− 基礎控除 ' + yen(w.basicDeduction) +
+    ' = ' + yen(w.taxable) + '。税額 = ' + yen(w.taxable) + ' × ' + (w.rate / 1000) + '% ' + '…（10円未満四捨五入）= ' + yen(w.tax) + '（電算機計算の特例による近似）';
+  const base = { sources, approximate: true, actual, expected: w.tax, difference: actual - w.tax, formula };
+  const depNote = p.dependents === null ? ' 扶養の人数がないので 0 人で計算しました。' : '';
+  if (Math.abs(actual - w.tax) <= tol) {
+    return result('incomeTax', title, Object.assign(base, { status: 'ok',
+      message: '所得税 ' + yen(actual) + ' は、近似の額 ' + yen(w.tax) + ' に近いです（±' + yen(tol) + ' の範囲は、月額表との違いとみなします）。' + depNote }));
+  }
+  let hint = '';
+  for (let k = 0; k <= 7; k++) {
+    if (k === n) continue;
+    const alt = withholdingTax(a, k).tax;
+    if (Math.abs(alt - actual) <= tol) { hint = ' 扶養の人数を ' + k + ' 人として計算した額（' + yen(alt) + '）に近いです。'; break; }
+  }
+  if (!hint && actual > w.tax) hint = ' 乙欄（扶養控除等申告書を出していない）で引かれていると、甲欄より多くなります。';
+  return result('incomeTax', title, Object.assign(base, { status: 'confirm',
+    message: '所得税 ' + yen(actual) + ' は、近似の額 ' + yen(w.tax) + ' と ' + yen(Math.abs(actual - w.tax)) + ' 違います。' + hint + depNote +
+      ' 所得税は年末調整で精算されます。この算式は近似なので、断定はできません。',
+    ask: '扶養控除等申告書を出しているか、そこに書いた扶養の人数' }));
+}
+
+// ---------------------------------------------------------------------------
+// 足し算
+
+function checkTotals(input) {
+  const p = input && input.allowanceTotal !== undefined ? input : normalizePayslip(input);
+  const title = '支給・控除・差引の足し算';
+  const d = p.deductions;
+  const dedTotal = ['health', 'care', 'childSupport', 'pension', 'employment', 'incomeTax', 'residentTax', 'other']
+    .reduce((s, k) => s + (d[k] || 0), 0);
+  const parts = [];
+  let status = 'ok';
+  let msg = '';
+  if (p.grossReported !== null) {
+    if (p.grossReported !== p.grossComputed) {
+      status = 'diff';
+      msg += '総支給額 ' + yen(p.grossReported) + ' と、入れた支給の合計 ' + yen(p.grossComputed) + ' が ' + yen(Math.abs(p.grossReported - p.grossComputed)) + ' 違います（入れていない支給の欄がないか見てください）。';
+    }
+    parts.push('支給の合計 ' + yen(p.grossComputed) + '（明細の総支給 ' + yen(p.grossReported) + '）');
+  } else parts.push('支給の合計 ' + yen(p.grossComputed));
+  const netExpected = p.gross - dedTotal;
+  parts.push('控除の合計 ' + yen(dedTotal), '差引 = ' + yen(p.gross) + ' − ' + yen(dedTotal) + ' = ' + yen(netExpected));
+  let actual = null;
+  let difference = null;
+  if (p.netReported !== null) {
+    actual = p.netReported;
+    difference = p.netReported - netExpected;
+    if (difference !== 0) {
+      status = 'diff';
+      msg += '差引支給額 ' + yen(p.netReported) + ' は、総支給から控除を引いた ' + yen(netExpected) + ' と ' + yen(Math.abs(difference)) + ' 違います（入れていない控除の欄がないか見てください）。';
+    }
+  }
+  if (status === 'ok') msg = p.netReported !== null || p.grossReported !== null ? '足し算は合っています。' : '差引支給額を入れると、足し算も確かめます。';
+  return result('totals', title, { status: p.netReported === null && p.grossReported === null ? 'skip' : status, actual, expected: netExpected, difference,
+    formula: parts.join('。'), message: msg, ask: status === 'diff' ? '明細の合計が合わない理由' : null, sources: [] });
+}
+
+// ---------------------------------------------------------------------------
+// まとめて
+
+const DISCLAIMER = 'このツールは、公開された料率・規則と明細の数字を突き合わせる目安です。法的な判断や、正しい金額の確定はしません。' +
+  '気になる点は、まず会社（給与担当）に確認し、必要なら労働基準監督署・年金事務所・税務署などに相談してください。';
+
+function checkPayslip(input) {
+  const p = normalizePayslip(input);
+  const checks = [
+    checkMinimumWage(p), checkOvertime(p), checkLateNight(p), checkHoliday(p),
+    checkHealthInsurance(p), checkPension(p), checkEmploymentInsurance(p), checkIncomeTax(p), checkTotals(p)
+  ];
+  const summary = { ok: 0, diff: 0, confirm: 0, skip: 0 };
+  for (const c of checks) summary[c.status] += 1;
+  const asks = checks.filter((c) => c.ask && (c.status === 'diff' || c.status === 'confirm')).map((c) => ({ id: c.id, title: c.title, ask: c.ask }));
+  return { input: p, checks, summary, asks, disclaimer: DISCLAIMER, dataChecked: MINIMUM_WAGE_SOURCE.checked };
+}
+
+return { DATA_CHECKED, PREFECTURES, MINIMUM_WAGE_SOURCE, MINIMUM_WAGES, MINIMUM_WAGE_METHOD, MINIMUM_WAGE_EXCLUDED, PREMIUM_RATES, PREMIUM_BASE_EXCLUDED, EMPLOYMENT_RATES, EMPLOYMENT_METHOD, HEALTH_RATES, CHILD_SUPPORT, CARE_AGE, HALF_AND_ROUNDING, HEALTH_GRADES, STANDARD_DECIDED, PENSION, WITHHOLDING, COMMUTE_LIMIT, roundHalfDown, yen, num, isDate, monthOf, addMonths, prevDay, normalizePrefecture, src, normalizePayslip, minimumWageAt, minimumWagePeriods, checkMinimumWage, premiumBaseHourly, checkOvertime, checkLateNight, checkHoliday, standardFromPay, healthRateSet, healthRate, healthPremium, checkHealthInsurance, pensionPremium, checkPension, employmentRateAt, employmentPremium, checkEmploymentInsurance, withholdingTax, checkIncomeTax, checkTotals, DISCLAIMER, checkPayslip };
+})();
+
+</script>
+<script>
+(function () {
+  'use strict';
+  var K = KyuyoCheck;
+  var auto = location.hash === '#demo1' || location.hash === '#demo2';
+  var $ = function (id) { return document.getElementById(id); };
+  var KINDS = [['other', '最低賃金・割増に入れる手当（職務手当など）'], ['commute', '通勤手当'], ['family', '家族手当'], ['attendance', '精皆勤手当'],
+    ['housing', '住宅手当'], ['separation', '別居手当'], ['education', '子女教育手当'], ['fixedOvertime', '固定残業代']];
+  var FIELDS = ['periodStart', 'periodEnd', 'payDate', 'hourlyWage', 'dailyWage', 'dailyHours', 'monthlyWage', 'monthlyAvgHours',
+    'h_regular', 'h_overtime', 'h_lateNight', 'h_holiday', 'p_base', 'p_overtime', 'p_lateNight', 'p_holiday', 'p_other', 'grossReported',
+    'd_health', 'd_care', 'd_childSupport', 'd_pension', 'd_employment', 'd_incomeTax', 'd_residentTax', 'd_other', 'netReported',
+    'age', 'standardMonthly', 'dependents'];
+
+  $('checked').textContent = K.DATA_CHECKED;
+  K.PREFECTURES.forEach(function (p) { var o = document.createElement('option'); o.value = p; o.textContent = p; $('prefecture').appendChild(o); });
+  $('prefecture').value = '東京';
+
+  function wageType() { var r = document.querySelector('input[name=wageType]:checked'); return r ? r.value : 'hourly'; }
+  function showWage() {
+    var t = wageType();
+    ['hourly', 'daily', 'monthly'].forEach(function (k) {
+      Array.prototype.forEach.call(document.querySelectorAll('.w-' + k), function (el) { el.style.display = k === t ? '' : 'none'; });
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=wageType]'), function (r) { r.addEventListener('change', showWage); });
+  showWage();
+
+  function addAllowance(a) {
+    var row = document.createElement('div'); row.className = 'allow';
+    var n = document.createElement('input'); n.placeholder = '名前'; n.value = a && a.name || '';
+    var v = document.createElement('input'); v.placeholder = '額（円）'; v.inputMode = 'decimal'; v.value = a && a.amount !== undefined ? a.amount : '';
+    var k = document.createElement('select');
+    KINDS.forEach(function (x) { var o = document.createElement('option'); o.value = x[0]; o.textContent = x[1]; k.appendChild(o); });
+    k.value = a && a.kind || 'other';
+    var del = document.createElement('button'); del.type = 'button'; del.className = 'small'; del.textContent = '×'; del.setAttribute('aria-label', 'この手当を消す');
+    del.addEventListener('click', function () { row.remove(); });
+    n.setAttribute('aria-label', '手当の名前'); v.setAttribute('aria-label', '手当の額'); k.setAttribute('aria-label', '手当の種類');
+    row.appendChild(n); row.appendChild(v); row.appendChild(k); row.appendChild(del);
+    $('allowances').appendChild(row);
+  }
+  $('addAllow').addEventListener('click', function () { addAllowance(); });
+
+  function val(id) { var s = $(id).value.trim(); return s === '' ? null : s; }
+
+  function collect() {
+    var allowances = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#allowances .allow'), function (row) {
+      var f = row.querySelectorAll('input, select');
+      if (f[1].value.trim() !== '') allowances.push({ name: f[0].value, amount: f[1].value, kind: f[2].value });
+    });
+    return {
+      prefecture: $('prefecture').value, periodStart: val('periodStart'), periodEnd: val('periodEnd'), payDate: val('payDate'),
+      wageType: wageType(), hourlyWage: val('hourlyWage'), dailyWage: val('dailyWage'), dailyHours: val('dailyHours'),
+      monthlyWage: val('monthlyWage'), monthlyAvgHours: val('monthlyAvgHours'), allowances: allowances,
+      hours: { regular: val('h_regular'), overtime: val('h_overtime'), lateNight: val('h_lateNight'), holiday: val('h_holiday') },
+      pay: { base: val('p_base'), overtime: val('p_overtime'), lateNight: val('p_lateNight'), holiday: val('p_holiday'), other: val('p_other') },
+      grossReported: val('grossReported'), netReported: val('netReported'),
+      deductions: { health: val('d_health'), care: val('d_care'), childSupport: val('d_childSupport'), pension: val('d_pension'),
+        employment: val('d_employment'), incomeTax: val('d_incomeTax'), residentTax: val('d_residentTax'), other: val('d_other') },
+      age: val('age'), insurer: $('insurer').value, standardMonthly: val('standardMonthly'), dependents: val('dependents'),
+      taxColumn: $('taxColumn').value, business: $('business').value
+    };
+  }
+
+  var LABEL = { ok: '一致', diff: '差あり', confirm: '要確認', skip: '見ていない' };
+  var SRC_STATUS = { primary: '一次資料で確認', partial: '一部だけ確認（近似）', unconfirmed: '未確認' };
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+  function render(res) {
+    var out = $('out'); out.innerHTML = '';
+    var sum = el('div', 'summary');
+    ['diff', 'confirm', 'ok', 'skip'].forEach(function (k) { sum.appendChild(el('span', 'pill s-' + k, LABEL[k] + ' ' + res.summary[k])); });
+    out.appendChild(sum);
+    if (res.asks.length) {
+      var box = el('div', 'asks');
+      box.appendChild(el('h2', '', '会社（給与担当）に確認すること'));
+      var ol = el('ol');
+      res.asks.forEach(function (a) { ol.appendChild(el('li', '', a.title + ': ' + a.ask)); });
+      box.appendChild(ol);
+      var ta = el('textarea'); ta.setAttribute('aria-label', '確認したいことの下書き');
+      ta.value = '給与明細（支給日 ' + (res.input.payDate || '') + '）について、次の点を教えていただけますか。\n' +
+        res.asks.map(function (a, i) { return (i + 1) + '. ' + a.ask; }).join('\n') + '\n（自分で公開の料率と見比べた目安で、間違っているかもしれません）';
+      box.appendChild(el('div', 'hint', '問い合わせの下書き（そのまま送らず、自分の言葉に直してください）'));
+      box.appendChild(ta);
+      out.appendChild(box);
+    }
+    var order = { diff: 0, confirm: 1, ok: 2, skip: 3 };
+    res.checks.slice().sort(function (a, b) { return order[a.status] - order[b.status]; }).forEach(function (c) {
+      var card = el('article', 'check ' + c.status);
+      var h = el('h3'); h.appendChild(el('span', 'badge s-' + c.status, LABEL[c.status])); h.appendChild(document.createTextNode(c.title));
+      if (c.approximate) h.appendChild(el('span', 'approx', '近似'));
+      card.appendChild(h);
+      card.appendChild(el('p', 'msg', c.message));
+      if (c.expected !== null && c.status !== 'skip') {
+        card.appendChild(el('div', 'nums', '明細の額 ' + (c.actual === null ? '—' : K.yen(c.actual)) + ' / 規則どおりの額 ' + K.yen(c.expected) +
+          (c.difference !== null && c.difference !== undefined ? ' / 差 ' + K.yen(c.difference) : '')));
+      }
+      if (c.formula || c.sources.length) {
+        var d = el('details'); d.appendChild(el('summary', '', '計算式と出典'));
+        if (c.formula) d.appendChild(el('div', 'formula', c.formula));
+        if (c.sources.length) {
+          var ul = el('ul', 'src');
+          c.sources.forEach(function (s) {
+            var li = el('li');
+            var a = el('a', '', s.name); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+            li.appendChild(a);
+            li.appendChild(document.createTextNode('（' + (SRC_STATUS[s.status] || s.status) + '・確認日 ' + s.checked + '）' + (s.note ? ' ' + s.note : '')));
+            ul.appendChild(li);
+          });
+          d.appendChild(ul);
+        }
+        card.appendChild(d);
+      }
+      out.appendChild(card);
+    });
+    out.appendChild(el('p', 'hint', res.disclaimer));
+  }
+
+  $('run').addEventListener('click', function () {
+    try { render(K.checkPayslip(collect())); }
+    catch (e) { $('out').innerHTML = ''; $('out').appendChild(el('div', 'empty', '計算できませんでした: ' + e.message)); }
+    if (window.innerWidth < 860 && !auto) $('out').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  function fill(ex) {
+    clearAll();
+    $('prefecture').value = ex.prefecture;
+    document.querySelector('input[name=wageType][value=' + ex.wageType + ']').checked = true; showWage();
+    Object.keys(ex.v).forEach(function (k) { $(k).value = ex.v[k]; });
+    Object.keys(ex.s || {}).forEach(function (k) { $(k).value = ex.s[k]; });
+    (ex.allowances || []).forEach(addAllowance);
+  }
+  function clearAll() {
+    FIELDS.forEach(function (k) { $(k).value = ''; });
+    $('allowances').innerHTML = '';
+    $('insurer').value = 'kyoukai'; $('taxColumn').value = 'kou'; $('business').value = 'general';
+    $('out').innerHTML = '<div class="empty">左に明細の数字を入れて「検算する」を押してください。</div>';
+  }
+  // 例は架空の明細（docs/EVALUATION.md のケース 2・3 と同じ数字）
+  $('ex1').addEventListener('click', function () {
+    fill({ prefecture: '大阪', wageType: 'hourly',
+      v: { periodStart: '2026-10-01', periodEnd: '2026-10-31', payDate: '2026-11-15', hourlyWage: 1250, h_regular: 120, h_overtime: 10, h_lateNight: 8,
+        p_base: 150000, p_overtime: 15625, p_lateNight: 2000, grossReported: 177625, d_health: 9117, d_childSupport: 207, d_pension: 16470,
+        d_employment: 888, d_incomeTax: 1960, age: 25, standardMonthly: 180000, dependents: 0 },
+      allowances: [{ name: '通勤手当', amount: 10000, kind: 'commute' }] });
+  });
+  $('ex2').addEventListener('click', function () {
+    fill({ prefecture: '神奈川', wageType: 'monthly',
+      v: { periodStart: '2026-11-01', periodEnd: '2026-11-30', payDate: '2026-12-25', monthlyWage: 210000, monthlyAvgHours: 160, h_overtime: 70, h_holiday: 8,
+        p_base: 210000, p_overtime: 120313, p_holiday: 14850, grossReported: 382163, d_health: 17856, d_care: 2916, d_childSupport: 414,
+        d_pension: 32940, d_employment: 2102, d_incomeTax: 5250, age: 45, standardMonthly: 360000, dependents: 2 },
+      allowances: [{ name: '職務手当', amount: 10000, kind: 'other' }, { name: '住宅手当', amount: 15000, kind: 'housing' }, { name: '通勤手当', amount: 12000, kind: 'commute' }] });
+  });
+  $('clear').addEventListener('click', clearAll);
+  // #demo1 / #demo2 で開くと、例を入れて検算した状態で開く（説明用の画面写真のため）
+  if (auto) { $(location.hash === '#demo1' ? 'ex1' : 'ex2').click(); $('run').click(); }
+})();
+</script>
+</body>
+</html>

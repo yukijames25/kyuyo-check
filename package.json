@@ -1,0 +1,17 @@
+{
+  "name": "kyuyo-check",
+  "version": "0.2.0",
+  "description": "給与明細の数字を、最低賃金・割増率・社会保険料率・源泉所得税の算式と突き合わせる（目安。法的な判断はしません）",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "core/index.js",
+  "exports": { ".": "./core/index.js" },
+  "files": ["core"],
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tests/run_tests.mjs",
+    "eval": "node tests/eval_cases.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

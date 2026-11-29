@@ -1,0 +1,67 @@
+[
+  {
+    "name": "ケース1 東京・時給（最低賃金を下回る）",
+    "expect": { "diff": ["minimumWage"], "confirm": [] },
+    "input": {
+      "prefecture": "東京", "periodStart": "2026-11-01", "periodEnd": "2026-11-30", "payDate": "2026-12-10",
+      "wageType": "hourly", "hourlyWage": 1250, "hours": { "regular": 80 },
+      "allowances": [{ "name": "通勤手当", "amount": 6000, "kind": "commute" }],
+      "pay": { "base": 100000 }, "grossReported": 106000,
+      "deductions": { "employment": 530, "incomeTax": 0 },
+      "insurer": "none", "dependents": 0, "age": 20
+    }
+  },
+  {
+    "name": "ケース2 大阪・時給（深夜手当が足りない）",
+    "expect": { "diff": ["lateNight"], "confirm": [] },
+    "input": {
+      "prefecture": "大阪", "periodStart": "2026-10-01", "periodEnd": "2026-10-31", "payDate": "2026-11-15",
+      "wageType": "hourly", "hourlyWage": 1250, "hours": { "regular": 120, "overtime": 10, "lateNight": 8 },
+      "allowances": [{ "name": "通勤手当", "amount": 10000, "kind": "commute" }],
+      "pay": { "base": 150000, "overtime": 15625, "lateNight": 2000 }, "grossReported": 177625,
+      "deductions": { "health": 9117, "childSupport": 207, "pension": 16470, "employment": 888, "incomeTax": 1960 },
+      "age": 25, "insurer": "kyoukai", "standardMonthly": 180000, "dependents": 0
+    }
+  },
+  {
+    "name": "ケース3 神奈川・月給（60時間超が25%のまま、雇用保険が前年度の率）",
+    "expect": { "diff": ["overtime", "employment"], "confirm": [] },
+    "input": {
+      "prefecture": "神奈川", "periodStart": "2026-11-01", "periodEnd": "2026-11-30", "payDate": "2026-12-25",
+      "wageType": "monthly", "monthlyWage": 210000, "monthlyAvgHours": 160,
+      "hours": { "overtime": 70, "holiday": 8 },
+      "allowances": [
+        { "name": "職務手当", "amount": 10000, "kind": "other" },
+        { "name": "住宅手当", "amount": 15000, "kind": "housing" },
+        { "name": "通勤手当", "amount": 12000, "kind": "commute" }
+      ],
+      "pay": { "base": 210000, "overtime": 120313, "holiday": 14850 }, "grossReported": 382163,
+      "deductions": { "health": 17856, "care": 2916, "childSupport": 414, "pension": 32940, "employment": 2102, "incomeTax": 5250 },
+      "age": 45, "insurer": "kyoukai", "standardMonthly": 360000, "dependents": 2
+    }
+  },
+  {
+    "name": "ケース4 福岡・時給（期間の途中で最低賃金が上がった）",
+    "expect": { "diff": ["minimumWage"], "confirm": ["incomeTax"] },
+    "expectNote": "incomeTax は最初 一致 と書いたが、手計算の誤り（109,450 − 54,167 − 48,334 = 6,949 > 0 を 0 と見た）。ツールを動かしたあとで直した。docs/EVALUATION.md の結果を参照",
+    "input": {
+      "prefecture": "福岡", "periodStart": "2026-10-01", "periodEnd": "2026-10-31", "payDate": "2026-11-20",
+      "wageType": "hourly", "hourlyWage": 1100, "hours": { "regular": 100 },
+      "pay": { "base": 110000 }, "grossReported": 110000,
+      "deductions": { "employment": 550, "incomeTax": 0 },
+      "insurer": "none", "dependents": 0, "age": 30
+    }
+  },
+  {
+    "name": "ケース5 愛知・月給（標準報酬月額なし、所得税と差引が合わない）",
+    "expect": { "diff": ["totals"], "confirm": ["health", "pension", "incomeTax"] },
+    "input": {
+      "prefecture": "愛知", "periodStart": "2026-11-01", "periodEnd": "2026-11-30", "payDate": "2026-12-20",
+      "wageType": "monthly", "monthlyWage": 250000, "monthlyAvgHours": 160,
+      "allowances": [{ "name": "通勤手当", "amount": 8000, "kind": "commute" }],
+      "pay": { "base": 250000 }, "grossReported": 258000, "netReported": 209058,
+      "deductions": { "health": 12192, "pension": 21960, "employment": 1290, "incomeTax": 6500, "residentTax": 8000 },
+      "age": 30, "insurer": "kyoukai", "dependents": 0
+    }
+  }
+]

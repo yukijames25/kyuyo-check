@@ -24,7 +24,7 @@ var PATTERNS = [
   ['employmentInsured', /(雇用保険|雇保).*(対象|加入|区分|有無)/],
   ['commute', /非課税.*通勤|通勤.*非課税/],
   ['earnings', /通勤.*課税|課税.*通勤/],
-  ['commute', /通勤/],
+  ['commute', /通勤|交通費/],
   ['gross', /^(総支給額?|支給合計額?|支給額合計|支給総額|支給計|総額)$/],
   ['totalDeductions', /^(控除合計額?|控除額合計|控除計|総控除額?|控除総額)$/],
   ['net', /^(差引支給額?|差引額|差引支払額|手取り?額?|振込額|銀行振込額?)$/],
@@ -55,9 +55,9 @@ export function guessField(header) {
 }
 
 // headers: 見出しの配列。overrides: { 項目名: '見出し' または ['見出し', ...] }（項目名は health などの英字か、FIELD_LABELS の日本語）
-// 戻り値: { fields: { 項目: 列番号 | [列番号] }, unknown: [見出し], used: [{ header, field }], errors: [] }
+// 戻り値: { fields: { 項目: 列番号 | [列番号] }, unknown: [見出し], unknownIndex: [列番号], used: [{ header, field }], errors: [] }
 export function detectColumns(headers, overrides) {
-  var res = { fields: {}, unknown: [], used: [], errors: [] };
+  var res = { fields: {}, unknown: [], unknownIndex: [], used: [], errors: [] };
   var assigned = [];
   var i, key;
   var norm = [];
@@ -94,10 +94,11 @@ export function detectColumns(headers, overrides) {
   for (i = 0; i < headers.length; i++) {
     if (assigned[i] !== undefined) continue;
     var g = guessField(headers[i]);
-    if (g === null) { res.unknown.push(String(headers[i])); assigned[i] = null; continue; }
+    if (g === null) { res.unknown.push(String(headers[i])); res.unknownIndex.push(i); assigned[i] = null; continue; }
     if (!MULTI[g] && res.fields[g] !== undefined) {
       // 同じ項目に 2 つめの列が当たった。あとの列は使わない。
       res.unknown.push(String(headers[i]));
+      res.unknownIndex.push(i);
       assigned[i] = null;
       continue;
     }

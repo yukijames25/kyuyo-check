@@ -129,6 +129,16 @@ eq(measure.planted, 14, '仕込んだ誤りは 14件');
 
 // ---------- 3. 列の判定と読み取り
 {
+  // 見出しが自己流の台帳: 分からない列（食事補助）が原因で合計が合わないときは、ERROR でなく WARN で列の指定を案内する
+  const t = [['社員名', '標準報酬', '基本給', '食事補助', '交通費', '支給合計', '健保', '厚年', '雇保', '源泉税', '控除計', '振込額'],
+    ['A', 300000, 289000, 3000, 8000, 300000, 15360, 27450, 1650, 6040, 50500, 249500]];
+  const r1 = core.checkSheet(t, { year: 2026, month: 3, pref: '大阪' });
+  ok(r1.findings.some(f => f.code === 'GROSS_UNKNOWN_COLUMN' && f.severity === 'WARN' && /--map 支給=食事補助/.test(f.reason)), '分からない列が原因の合計ちがいは WARN で --map を案内', JSON.stringify(r1.findings.map(f => f.code)));
+  ok(!r1.findings.some(f => f.severity === 'ERROR'), 'そのとき ERROR は出さない', JSON.stringify(r1.findings.map(f => f.code + f.severity)));
+  const r2 = core.checkSheet(t, { year: 2026, month: 3, pref: '大阪', columns: { 支給: '食事補助' } });
+  eq(r2.findings.filter(f => f.code !== 'NO_BIRTH').length, 0, '--map 支給=食事補助 で指摘が消える（残るのは生年月日がないという INFO だけ）');
+}
+{
   const d = core.detectColumns(['No', '社員名', '誕生日', '扶養親族等の数', '健保標準報酬', '基本給', '時間外手当', '休日出勤手当', '非課税通勤費', '支給合計',
     '健保', '介護保険料', '厚年', '雇保', '源泉所得税', '市県民税', '財形貯蓄', '控除計', '差引支給', '出勤日数', '備考', 'なぞの列']);
   eq(d.fields.name, 1, '社員名 → 氏名');

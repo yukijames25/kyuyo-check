@@ -105,35 +105,39 @@ const zenComma = (n) => n.toLocaleString('en-US').replace(/\d/g, (c) => String.f
 const HEAD = ['社員番号', '氏名', '生年月日', '扶養人数', '雇用保険対象', '標準報酬月額', '基本給', '役職手当', '残業手当', '通勤手当(非課税)', '総支給額',
   '健康保険', '介護保険', '子ども・子育て支援金', '厚生年金', '雇用保険', '所得税', '住民税', '控除合計', '差引支給額'];
 
-const key = { company: '株式会社みなと商会（架空）', pref: '大阪', year: 2026, timing: 'next', files: {} };
+// 標準報酬月額の並び（1等級下を引くためだけに使う）
+const STANDARDS = [58000, 68000, 78000, 88000, 98000, 104000, 110000, 118000, 126000, 134000, 142000, 150000, 160000, 170000, 180000, 190000, 200000,
+  220000, 240000, 260000, 280000, 300000, 320000, 340000, 360000, 380000, 410000, 440000, 470000, 500000, 530000, 560000, 590000, 620000, 650000, 680000, 710000];
 
-for (const month of [3, 4, 5]) {
+// 1か月ぶんの台帳を作る。planted は { '支給月-社員番号': { id: 'E1', ... } }。
+// 戻り値: { lines: CSV の行, rows: [{ row, no, name, cells }] }
+export function buildMonth(month, planted) {
   const R = MONTHS[month];
   const lines = [HEAD.join(',')];
   const rows = [];
   STAFF.forEach((s) => {
     const mi = month - 3;
     const k = month + '-' + s.no;
-    const plant = PLANTED[k];
+    const plant = planted[k];
     const gross = s.base[mi] + s.post + s.ot[mi] + s.commute;
-    let std = s.std;
+    const std = s.std;
     let calcStd = std;
-    if (plant?.id === 'E1') calcStd = 220000;
+    if (plant?.id === 'E1' && std) calcStd = STANDARDS[STANDARDS.indexOf(std) - 1];
     let healthRate = R.health;
     if (plant?.id === 'E2') healthRate = 10.24;
     let health = std ? premium(calcStd, healthRate) : 0;
     let care = std && careOn(s.birth, R.premium) ? premium(calcStd, R.care) : 0;
-    if (plant?.id === 'E3' || plant?.id === 'E14') care = premium(std, R.care);
+    if ((plant?.id === 'E3' || plant?.id === 'E14') && std) care = premium(std, R.care);
     if (plant?.id === 'E4') care = 0;
     let support = std && R.support ? premium(calcStd, R.support) : 0;
     if (plant?.id === 'E11') support = 0;
     const pStd = Math.min(Math.max(calcStd, 88000), 650000);
     let pension = std && !age70(s.birth, R.premium) ? premium(pStd, 18.3) : 0;
-    if (plant?.id === 'E13') pension = premium(std, 18.3);
-    if (plant?.id === 'E7') health += 1;
+    if (plant?.id === 'E13' && pension) pension = premium(std, 18.3);
+    if (plant?.id === 'E7' && std) health += 1;
     let emp = s.koyo === '○' ? empIns(gross, R.employment) : 0;
-    if (plant?.id === 'E8') emp = empIns(gross, 8.5);
-    if (plant?.id === 'E12') emp = empIns(gross, 5.5);
+    if (plant?.id === 'E8' && emp) emp = empIns(gross, 8.5);
+    if (plant?.id === 'E12' && emp) emp = empIns(gross, 5.5);
     const si = health + care + support + pension + emp;
     let tax = incomeTax(gross - s.commute - si, s.deps);
     if (plant?.id === 'E5') tax = incomeTax(gross - s.commute - si, 0);
@@ -142,16 +146,31 @@ for (const month of [3, 4, 5]) {
     let net = gross - total;
     if (plant?.id === 'E9') net -= 1000;
     const taxCell = plant?.id === 'E10' ? '"' + zenComma(tax) + '"' : tax;
-    lines.push([s.no, s.name, s.birth, s.deps, s.koyo, std || '', s.base[mi], s.post, s.ot[mi], s.commute, gross,
-      health, care, support, pension, emp, taxCell, s.resident, total, net].join(','));
-    rows.push({ row: lines.length, no: s.no, name: s.name,
-      planted: plant ? { id: plant.id, what: plant.what, item: plant.item, codes: plant.codes, severity: plant.severity } : null,
-      expectedWarn: EXPECTED_WARN[k] || null });
+    const cells = [s.no, s.name, s.birth, s.deps, s.koyo, std || '', s.base[mi], s.post, s.ot[mi], s.commute, gross,
+      health, care, support, pension, emp, taxCell, s.resident, total, net];
+    lines.push(cells.join(','));
+    rows.push({ row: lines.length, no: s.no, name: s.name, cells });
   });
-  const file = `payroll_2026-${String(month).padStart(2, '0')}.csv`;
-  fs.mkdirSync(path.join(root, 'examples'), { recursive: true });
-  fs.writeFileSync(path.join(root, 'examples', file), '﻿' + lines.join('\r\n') + '\r\n');
-  key.files[file] = { month, rows };
+  return { lines, rows };
 }
-fs.writeFileSync(path.join(root, 'tests', 'answer_key.json'), JSON.stringify(key, null, 2) + '\n');
-console.log('作りました: examples/payroll_2026-03.csv, -04.csv, -05.csv と tests/answer_key.json');
+
+export { PLANTED, EXPECTED_WARN, STAFF };
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const key = { company: '株式会社みなと商会（架空）', pref: '大阪', year: 2026, timing: 'next', files: {} };
+  for (const month of [3, 4, 5]) {
+    const { lines, rows } = buildMonth(month, PLANTED);
+    const file = `payroll_2026-${String(month).padStart(2, '0')}.csv`;
+    fs.mkdirSync(path.join(root, 'examples'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'examples', file), '﻿' + lines.join('\r\n') + '\r\n');
+    key.files[file] = { month, rows: rows.map((r) => {
+      const plant = PLANTED[month + '-' + r.no];
+      return { row: r.row, no: r.no, name: r.name,
+        planted: plant ? { id: plant.id, what: plant.what, item: plant.item, codes: plant.codes, severity: plant.severity } : null,
+        expectedWarn: EXPECTED_WARN[month + '-' + r.no] || null };
+    }) };
+  }
+  fs.writeFileSync(path.join(root, 'tests', 'answer_key.json'), JSON.stringify(key, null, 2) + '\n');
+  console.log('作りました: examples/payroll_2026-03.csv, -04.csv, -05.csv と tests/answer_key.json');
+}

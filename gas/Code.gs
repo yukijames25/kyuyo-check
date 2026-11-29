@@ -30,7 +30,7 @@ function kensanReadSettings_(ss) {
       ['支給年', now.getFullYear(), '給与を支給する年（西暦）'],
       ['支給月', now.getMonth() + 1, '給与を支給する月（1〜12）'],
       ['都道府県', '', '協会けんぽの支部の都道府県。例: 大阪'],
-      ['社会保険料', '翌月控除', '翌月控除（前の月の分を引く。ふつうはこちら）か、当月控除'],
+      ['社会保険料', '前月分を引く', '「前月分を引く」（例: 3月分を4月の給与から。多くの会社はこちら）か「当月分を引く」'],
       ['事業の種類', '一般', '雇用保険の区分。一般 / 農林水産 / 建設'],
       ['健康保険料率', '', '健康保険組合のときだけ、料率を % で（例: 9.5）。協会けんぽなら空欄'],
       ['介護保険料率', '', '健康保険組合のときだけ、料率を % で（例: 1.7）。協会けんぽなら空欄']
@@ -781,7 +781,7 @@ var PATTERNS = [
   ['employmentInsured', /(雇用保険|雇保).*(対象|加入|区分|有無)/],
   ['commute', /非課税.*通勤|通勤.*非課税/],
   ['earnings', /通勤.*課税|課税.*通勤/],
-  ['commute', /通勤/],
+  ['commute', /通勤|交通費/],
   ['gross', /^(総支給額?|支給合計額?|支給額合計|支給総額|支給計|総額)$/],
   ['totalDeductions', /^(控除合計額?|控除額合計|控除計|総控除額?|控除総額)$/],
   ['net', /^(差引支給額?|差引額|差引支払額|手取り?額?|振込額|銀行振込額?)$/],
@@ -812,9 +812,9 @@ function guessField(header) {
 }
 
 // headers: 見出しの配列。overrides: { 項目名: '見出し' または ['見出し', ...] }（項目名は health などの英字か、FIELD_LABELS の日本語）
-// 戻り値: { fields: { 項目: 列番号 | [列番号] }, unknown: [見出し], used: [{ header, field }], errors: [] }
+// 戻り値: { fields: { 項目: 列番号 | [列番号] }, unknown: [見出し], unknownIndex: [列番号], used: [{ header, field }], errors: [] }
 function detectColumns(headers, overrides) {
-  var res = { fields: {}, unknown: [], used: [], errors: [] };
+  var res = { fields: {}, unknown: [], unknownIndex: [], used: [], errors: [] };
   var assigned = [];
   var i, key;
   var norm = [];
@@ -851,10 +851,11 @@ function detectColumns(headers, overrides) {
   for (i = 0; i < headers.length; i++) {
     if (assigned[i] !== undefined) continue;
     var g = guessField(headers[i]);
-    if (g === null) { res.unknown.push(String(headers[i])); assigned[i] = null; continue; }
+    if (g === null) { res.unknown.push(String(headers[i])); res.unknownIndex.push(i); assigned[i] = null; continue; }
     if (!MULTI[g] && res.fields[g] !== undefined) {
       // 同じ項目に 2 つめの列が当たった。あとの列は使わない。
       res.unknown.push(String(headers[i]));
+      res.unknownIndex.push(i);
       assigned[i] = null;
       continue;
     }
@@ -929,7 +930,7 @@ function ageText(birth, premiumIdx) {
 
 function timingHint(c) {
   return c.timing === 'next'
-    ? '（このツールは「' + c.month + '月支給の給与から、前の月の分の保険料を引く」として見ています。当月分を引く会社は、設定を「当月控除」にしてください。コマンドでは --timing same）'
+    ? '（このツールは「' + c.month + '月支給の給与から、前の月の分の保険料を引く」として見ています。その月の分を引いている会社は、設定を「当月分を引く」に変えてください。コマンドでは --timing same）'
     : '（このツールは「' + c.month + '月支給の給与から、その月の分の保険料を引く」として見ています）';
 }
 
@@ -1145,7 +1146,7 @@ function diagnoseHealth(p, exp, c, r, out) {
   if (Math.abs(H - e) === 1) {
     out.push(finding('WARN', 'ROUNDING', label, e, H, HALF_AND_ROUNDING,
       '1円違います。端数は「50銭以下は切り捨て、50銭を超えたら切り上げ」です（' + yen(std) + ' ×（' + parts + '）÷ 2 = ' + exactText(std, sumBps(r.healthBps), 20000) +
-      '円）。労使の特約で別の端数処理にしている場合は、そのままで構いません。'));
+      '円）。労使の特約（会社で前から決めている端数の扱い）があれば、そのままで構いません。ほかの人・ほかの月も同じ向きで処理しているかを見てください。'));
     return;
   }
   out.push(finding('ERROR', 'HEALTH_MISMATCH', label, e, H, hRule, base + '原因は特定できませんでした。' + timingHint(c)));
@@ -1449,6 +1450,24 @@ function checkRow(row, ctx) {
   return res;
 }
 
+// 合計が合わない原因が「このツールが使わなかった列」にありそうなら、そう書いて WARN に下げる。
+function hintUnknownColumn(fd, cells, headers, unknownIndex) {
+  if ((fd.code !== 'GROSS_SUM' && fd.code !== 'DEDUCTION_SUM') || typeof fd.diff !== 'number') return;
+  for (var i = 0; i < unknownIndex.length; i++) {
+    var v = parseAmount(unknownIndex[i] < cells.length ? cells[unknownIndex[i]] : '').value;
+    if (v && v === fd.diff) {
+      var h = String(headers[unknownIndex[i]]);
+      var kind = fd.code === 'GROSS_SUM' ? '支給' : 'その他の控除';
+      fd.severity = 'WARN';
+      fd.code = fd.code === 'GROSS_SUM' ? 'GROSS_UNKNOWN_COLUMN' : 'DEDUCTION_UNKNOWN_COLUMN';
+      fd.reason = '合計との差 ' + yen(fd.diff) + ' が、このツールが使わなかった列「' + h + '」の額と一致します。台帳の誤りではなく、列の読み取りの問題のようです。' +
+        '「' + h + '」が' + (kind === '支給' ? '課税される手当なら' : '控除なら') + '、列の対応を指定して動かし直してください（コマンドでは --map ' + kind + '=' + h +
+        '。スプレッドシートでは見出しを「' + (kind === '支給' ? h + '手当' : h + '控除') + '」のようにすると読み取ります）。';
+      return;
+    }
+  }
+}
+
 function isBlankRow(cells) {
   for (var i = 0; i < cells.length; i++) {
     var v = cells[i];
@@ -1485,6 +1504,7 @@ function checkSheet(table, ctx) {
   if (f.dependents === undefined && f.incomeTax !== undefined) res.notes.push('扶養人数の列がないので、所得税は扶養親族等 0人として見ています。');
   if (f.birth === undefined && f.health !== undefined) res.notes.push('生年月日の列がないので、介護保険料がかかる年齢かどうかは見ていません。');
   if (f.gross === undefined && f.earnings === undefined) res.notes.push('支給額の列が見つからないので、雇用保険と所得税は検算していません。');
+  var notEnrolled = [];
   if (cols.unknown.length > 0) res.notes.push('何の列か分からず、使わなかった列: ' + cols.unknown.join('、') + '。支給や控除の列なら、列の対応を指定してください（合計が合わないと出る原因になります）。');
 
   function cell(cells, idx) { return idx === undefined ? undefined : (idx < cells.length ? cells[idx] : ''); }
@@ -1517,6 +1537,7 @@ function checkSheet(table, ctx) {
     var hasE = false, hasW = false;
     for (var k = 0; k < one.findings.length; k++) {
       var fd = one.findings[k];
+      hintUnknownColumn(fd, cells, headers, cols.unknownIndex);
       fd.row = rowNo; fd.name = nm || (rowNo + '行目');
       counts[fd.severity]++;
       if (fd.severity === 'ERROR') hasE = true;
@@ -1524,12 +1545,17 @@ function checkSheet(table, ctx) {
       res.findings.push(fd);
     }
     counts.rows++;
+    if (f.standard !== undefined && one.parsed && !(one.parsed.standard > 0)) notEnrolled.push(nm || (rowNo + '行目'));
     if (hasE) counts.rowsWithError++;
     if (hasW && !hasE) counts.rowsWithWarn++;
     if (!hasE && !hasW) counts.cleanRows++;
     res.rows.push({ row: rowNo, name: nm || (rowNo + '行目'), findings: one.findings, expected: one.expected });
   }
   if (counts.rows === 0) { res.errors.push('検算できる行がありませんでした。'); return res; }
+  if (notEnrolled.length > 0) {
+    res.notes.push('標準報酬月額が空欄の ' + notEnrolled.length + '人（' + notEnrolled.slice(0, 8).join('、') + (notEnrolled.length > 8 ? ' ほか' : '') +
+      '）は、社会保険に入っていない人として扱い、健康保険・介護保険・厚生年金は見ていません。加入が必要かどうか（働く時間や賃金の条件）は、このツールでは判断しません。');
+  }
   res.summary = counts;
   res.ok = true;
   return res;
@@ -1579,9 +1605,16 @@ function contextLine(result) {
   if (!c) return '';
   var s = c.year + '年' + c.month + '月支給分';
   s += ' ／ ' + (c.healthRate !== null ? '健康保険料率 ' + (c.healthRate / 100) + '%（指定）' : '協会けんぽ ' + c.pref);
-  s += ' ／ 社会保険料は ' + c.premiumMonth.year + '年' + c.premiumMonth.month + '月分（' + (c.timing === 'next' ? '翌月控除' : '当月控除') + '）';
+  s += ' ／ 社会保険料は ' + c.premiumMonth.year + '年' + c.premiumMonth.month + '月分（' + (c.timing === 'next' ? '前の月の分を引く会社' : 'その月の分を引く会社') + 'として検算）';
   s += ' ／ 雇用保険は' + BUSINESS_LABEL[c.businessType];
   return s;
+}
+
+function timingLine(result) {
+  var c = result.context;
+  if (!c) return '';
+  return c.month + '月に支給する給与から、' + c.premiumMonth.month + '月分の健康保険・介護保険・厚生年金の保険料を引いている、として見ています。' +
+    '雇用保険と所得税は、' + c.month + '月に支給する額そのものから計算します。';
 }
 
 function sevOrder(s) { return s === 'ERROR' ? 0 : (s === 'WARN' ? 1 : 2); }
@@ -1612,6 +1645,7 @@ function toText(result) {
   }
   var s = result.summary;
   L.push(contextLine(result));
+  L.push(timingLine(result));
   L.push('');
   L.push(s.rows + '人ぶんを見ました。 誤りの疑い（ERROR）' + s.ERROR + '件 ／ 要確認（WARN）' + s.WARN + '件 ／ 参考（INFO）' + s.INFO + '件 ／ 指摘なし ' + s.cleanRows + '人');
   for (i = 0; i < result.notes.length; i++) L.push('※ ' + result.notes[i]);
@@ -1675,7 +1709,7 @@ function toHtml(result, title) {
     return h.join('\n');
   }
   var s = result.summary;
-  h.push('<div class="ctx">' + esc(contextLine(result)) + '</div>');
+  h.push('<div class="ctx">' + esc(contextLine(result)) + '<br>' + esc(timingLine(result)) + '</div>');
   h.push('<div class="tiles">');
   h.push('<div class="tile e"><b>' + s.ERROR + '</b><span>誤りの疑い（ERROR）<br>公式の料率と合わない</span></div>');
   h.push('<div class="tile w"><b>' + s.WARN + '</b><span>要確認（WARN）<br>事情しだいで正しいこともある</span></div>');
@@ -1731,6 +1765,7 @@ function toRows(result) {
   }
   var s = result.summary;
   rows.push([contextLine(result), '', '', '', '', '', '', '', '']);
+  rows.push([timingLine(result), '', '', '', '', '', '', '', '']);
   rows.push([s.rows + '人 ／ ERROR ' + s.ERROR + '件 ／ WARN ' + s.WARN + '件 ／ INFO ' + s.INFO + '件 ／ 指摘なし ' + s.cleanRows + '人', '', '', '', '', '', '', '', '']);
   for (i = 0; i < result.notes.length; i++) rows.push(['※ ' + result.notes[i], '', '', '', '', '', '', '', '']);
   rows.push(['', '', '', '', '', '', '', '', '']);
@@ -1748,5 +1783,5 @@ function toRows(result) {
   return rows;
 }
 
-return { VERSION: '0.1.0', checkRow: checkRow, checkSheet: checkSheet, listSources: listSources, fieldLabels: fieldLabels, expectedDeductions: expectedDeductions, resolveContext: resolveContext, careApplies: careApplies, detectColumns: detectColumns, guessField: guessField, toText: toText, toHtml: toHtml, toRows: toRows, contextLine: contextLine, DISCLAIMER: DISCLAIMER, withholdingTax: withholdingTax, parseAmount: parseAmount, parseDate: parseDate, round50: round50, toHalfWidth: toHalfWidth, prefList: prefList, normalizePref: normalizePref };
+return { VERSION: '0.1.0', checkRow: checkRow, checkSheet: checkSheet, listSources: listSources, fieldLabels: fieldLabels, expectedDeductions: expectedDeductions, resolveContext: resolveContext, careApplies: careApplies, detectColumns: detectColumns, guessField: guessField, toText: toText, toHtml: toHtml, toRows: toRows, contextLine: contextLine, timingLine: timingLine, DISCLAIMER: DISCLAIMER, withholdingTax: withholdingTax, parseAmount: parseAmount, parseDate: parseDate, round50: round50, toHalfWidth: toHalfWidth, prefList: prefList, normalizePref: normalizePref };
 })();

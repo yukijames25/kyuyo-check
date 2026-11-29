@@ -144,6 +144,7 @@ export interface RowResult {
 export interface ColumnDetection {
   fields: Record<string, number | number[]>;
   unknown: string[];
+  unknownIndex: number[];
   used: { header: string; field: string }[];
   errors: string[];
 }
@@ -189,6 +190,8 @@ export function toText(result: SheetResult): string;
 export function toHtml(result: SheetResult, title?: string): string;
 export function toRows(result: SheetResult): (string | number)[][];
 export function contextLine(result: SheetResult): string;
+/** 「4月に支給する給与から、3月分の保険料を引いている、として見ています」の一文 */
+export function timingLine(result: SheetResult): string;
 /** 令和8年分・甲欄の電算機計算の特例（部分確認） */
 export function withholdingTax(afterSocialInsurance: number, dependents: number): WithholdingDetail;
 export function parseAmount(v: Cell): { value: number | null; blank: boolean; fullWidth: boolean; raw: Cell };

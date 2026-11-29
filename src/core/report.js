@@ -25,9 +25,16 @@ export function contextLine(result) {
   if (!c) return '';
   var s = c.year + '年' + c.month + '月支給分';
   s += ' ／ ' + (c.healthRate !== null ? '健康保険料率 ' + (c.healthRate / 100) + '%（指定）' : '協会けんぽ ' + c.pref);
-  s += ' ／ 社会保険料は ' + c.premiumMonth.year + '年' + c.premiumMonth.month + '月分（' + (c.timing === 'next' ? '翌月控除' : '当月控除') + '）';
+  s += ' ／ 社会保険料は ' + c.premiumMonth.year + '年' + c.premiumMonth.month + '月分（' + (c.timing === 'next' ? '前の月の分を引く会社' : 'その月の分を引く会社') + 'として検算）';
   s += ' ／ 雇用保険は' + BUSINESS_LABEL[c.businessType];
   return s;
+}
+
+export function timingLine(result) {
+  var c = result.context;
+  if (!c) return '';
+  return c.month + '月に支給する給与から、' + c.premiumMonth.month + '月分の健康保険・介護保険・厚生年金の保険料を引いている、として見ています。' +
+    '雇用保険と所得税は、' + c.month + '月に支給する額そのものから計算します。';
 }
 
 function sevOrder(s) { return s === 'ERROR' ? 0 : (s === 'WARN' ? 1 : 2); }
@@ -58,6 +65,7 @@ export function toText(result) {
   }
   var s = result.summary;
   L.push(contextLine(result));
+  L.push(timingLine(result));
   L.push('');
   L.push(s.rows + '人ぶんを見ました。 誤りの疑い（ERROR）' + s.ERROR + '件 ／ 要確認（WARN）' + s.WARN + '件 ／ 参考（INFO）' + s.INFO + '件 ／ 指摘なし ' + s.cleanRows + '人');
   for (i = 0; i < result.notes.length; i++) L.push('※ ' + result.notes[i]);
@@ -121,7 +129,7 @@ export function toHtml(result, title) {
     return h.join('\n');
   }
   var s = result.summary;
-  h.push('<div class="ctx">' + esc(contextLine(result)) + '</div>');
+  h.push('<div class="ctx">' + esc(contextLine(result)) + '<br>' + esc(timingLine(result)) + '</div>');
   h.push('<div class="tiles">');
   h.push('<div class="tile e"><b>' + s.ERROR + '</b><span>誤りの疑い（ERROR）<br>公式の料率と合わない</span></div>');
   h.push('<div class="tile w"><b>' + s.WARN + '</b><span>要確認（WARN）<br>事情しだいで正しいこともある</span></div>');
@@ -177,6 +185,7 @@ export function toRows(result) {
   }
   var s = result.summary;
   rows.push([contextLine(result), '', '', '', '', '', '', '', '']);
+  rows.push([timingLine(result), '', '', '', '', '', '', '', '']);
   rows.push([s.rows + '人 ／ ERROR ' + s.ERROR + '件 ／ WARN ' + s.WARN + '件 ／ INFO ' + s.INFO + '件 ／ 指摘なし ' + s.cleanRows + '人', '', '', '', '', '', '', '', '']);
   for (i = 0; i < result.notes.length; i++) rows.push(['※ ' + result.notes[i], '', '', '', '', '', '', '', '']);
   rows.push(['', '', '', '', '', '', '', '', '']);

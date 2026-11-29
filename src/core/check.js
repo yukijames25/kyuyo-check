@@ -67,7 +67,7 @@ function ageText(birth, premiumIdx) {
 
 function timingHint(c) {
   return c.timing === 'next'
-    ? '（このツールは「' + c.month + '月支給の給与から、前の月の分の保険料を引く」として見ています。当月分を引く会社は、設定を「当月控除」にしてください。コマンドでは --timing same）'
+    ? '（このツールは「' + c.month + '月支給の給与から、前の月の分の保険料を引く」として見ています。その月の分を引いている会社は、設定を「当月分を引く」に変えてください。コマンドでは --timing same）'
     : '（このツールは「' + c.month + '月支給の給与から、その月の分の保険料を引く」として見ています）';
 }
 
@@ -283,7 +283,7 @@ function diagnoseHealth(p, exp, c, r, out) {
   if (Math.abs(H - e) === 1) {
     out.push(finding('WARN', 'ROUNDING', label, e, H, HALF_AND_ROUNDING,
       '1円違います。端数は「50銭以下は切り捨て、50銭を超えたら切り上げ」です（' + yen(std) + ' ×（' + parts + '）÷ 2 = ' + exactText(std, sumBps(r.healthBps), 20000) +
-      '円）。労使の特約で別の端数処理にしている場合は、そのままで構いません。'));
+      '円）。労使の特約（会社で前から決めている端数の扱い）があれば、そのままで構いません。ほかの人・ほかの月も同じ向きで処理しているかを見てください。'));
     return;
   }
   out.push(finding('ERROR', 'HEALTH_MISMATCH', label, e, H, hRule, base + '原因は特定できませんでした。' + timingHint(c)));
@@ -587,6 +587,24 @@ export function checkRow(row, ctx) {
   return res;
 }
 
+// 合計が合わない原因が「このツールが使わなかった列」にありそうなら、そう書いて WARN に下げる。
+function hintUnknownColumn(fd, cells, headers, unknownIndex) {
+  if ((fd.code !== 'GROSS_SUM' && fd.code !== 'DEDUCTION_SUM') || typeof fd.diff !== 'number') return;
+  for (var i = 0; i < unknownIndex.length; i++) {
+    var v = parseAmount(unknownIndex[i] < cells.length ? cells[unknownIndex[i]] : '').value;
+    if (v && v === fd.diff) {
+      var h = String(headers[unknownIndex[i]]);
+      var kind = fd.code === 'GROSS_SUM' ? '支給' : 'その他の控除';
+      fd.severity = 'WARN';
+      fd.code = fd.code === 'GROSS_SUM' ? 'GROSS_UNKNOWN_COLUMN' : 'DEDUCTION_UNKNOWN_COLUMN';
+      fd.reason = '合計との差 ' + yen(fd.diff) + ' が、このツールが使わなかった列「' + h + '」の額と一致します。台帳の誤りではなく、列の読み取りの問題のようです。' +
+        '「' + h + '」が' + (kind === '支給' ? '課税される手当なら' : '控除なら') + '、列の対応を指定して動かし直してください（コマンドでは --map ' + kind + '=' + h +
+        '。スプレッドシートでは見出しを「' + (kind === '支給' ? h + '手当' : h + '控除') + '」のようにすると読み取ります）。';
+      return;
+    }
+  }
+}
+
 function isBlankRow(cells) {
   for (var i = 0; i < cells.length; i++) {
     var v = cells[i];
@@ -623,6 +641,7 @@ export function checkSheet(table, ctx) {
   if (f.dependents === undefined && f.incomeTax !== undefined) res.notes.push('扶養人数の列がないので、所得税は扶養親族等 0人として見ています。');
   if (f.birth === undefined && f.health !== undefined) res.notes.push('生年月日の列がないので、介護保険料がかかる年齢かどうかは見ていません。');
   if (f.gross === undefined && f.earnings === undefined) res.notes.push('支給額の列が見つからないので、雇用保険と所得税は検算していません。');
+  var notEnrolled = [];
   if (cols.unknown.length > 0) res.notes.push('何の列か分からず、使わなかった列: ' + cols.unknown.join('、') + '。支給や控除の列なら、列の対応を指定してください（合計が合わないと出る原因になります）。');
 
   function cell(cells, idx) { return idx === undefined ? undefined : (idx < cells.length ? cells[idx] : ''); }
@@ -655,6 +674,7 @@ export function checkSheet(table, ctx) {
     var hasE = false, hasW = false;
     for (var k = 0; k < one.findings.length; k++) {
       var fd = one.findings[k];
+      hintUnknownColumn(fd, cells, headers, cols.unknownIndex);
       fd.row = rowNo; fd.name = nm || (rowNo + '行目');
       counts[fd.severity]++;
       if (fd.severity === 'ERROR') hasE = true;
@@ -662,12 +682,17 @@ export function checkSheet(table, ctx) {
       res.findings.push(fd);
     }
     counts.rows++;
+    if (f.standard !== undefined && one.parsed && !(one.parsed.standard > 0)) notEnrolled.push(nm || (rowNo + '行目'));
     if (hasE) counts.rowsWithError++;
     if (hasW && !hasE) counts.rowsWithWarn++;
     if (!hasE && !hasW) counts.cleanRows++;
     res.rows.push({ row: rowNo, name: nm || (rowNo + '行目'), findings: one.findings, expected: one.expected });
   }
   if (counts.rows === 0) { res.errors.push('検算できる行がありませんでした。'); return res; }
+  if (notEnrolled.length > 0) {
+    res.notes.push('標準報酬月額が空欄の ' + notEnrolled.length + '人（' + notEnrolled.slice(0, 8).join('、') + (notEnrolled.length > 8 ? ' ほか' : '') +
+      '）は、社会保険に入っていない人として扱い、健康保険・介護保険・厚生年金は見ていません。加入が必要かどうか（働く時間や賃金の条件）は、このツールでは判断しません。');
+  }
   res.summary = counts;
   res.ok = true;
   return res;

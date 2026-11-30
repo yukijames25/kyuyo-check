@@ -110,6 +110,40 @@ r.asks;      // 会社に確認すること [{ id, title, ask }]
 
 データ（`core/data.js`）も同じ名前で export しています: `PREFECTURES`、`MINIMUM_WAGES`、`HEALTH_RATES`、`EMPLOYMENT_RATES`、`PENSION`、`WITHHOLDING`、`CHILD_SUPPORT` など。どれも `url`・`checked`（確認日）・`status` を持ちます。
 
+## 明細の文字から読み取る（core/parse.js）
+
+OCR の結果や、PDF からコピーした文字から、明細の項目と金額を取り出します。依存なしの純関数です（OCR エンジンは含みません）。
+
+```js
+import { parsePayslipText, payslipFromParsed, checkPayslip } from 'kyuyo-check';
+
+const parsed = parsePayslipText('基本給 15O,OOO
+通勤手当 10,000
+総支給額 160,000');
+parsed.fields.base;        // { key: 'base', title: '基本給', value: 150000, line: 0, raw: '基本給 15O,OOO', label: '基本給', confidence: 0.6, flags: ['ocr-fix', 'verified'], how: 'same-line' }
+parsed.consistency;        // [{ id: 'grossSum', title: '総支給額 = 支給の合計', ok: true, expected: 160000, actual: 160000, difference: 0, terms: [...], message: '合っています' }]
+const r = checkPayslip(payslipFromParsed(parsed, { prefecture: '東京', payDate: '2026-12-10' }));
+```
+
+入力は、文字列（改行で行に分ける）・行の配列・`{ lines: [{ text, bbox?, words?: [{ text, bbox }] }] }`（OCR の出力の形。`bbox` は `{ x0, y0, x1, y1 }`）のどれでも受け取ります。`words` に位置があると、表の見出しと値を列の位置で組にします（空欄のある表に強くなる）。
+
+| 関数 | 説明 |
+|---|---|
+| `parsePayslipText(input)` | `{ fields, allowances, others, consistency, meta, notes, lines }` を返す |
+| `checkParsedConsistency(parsed)` | 足し算の整合（総支給 = 支給の合計、控除合計 = 控除の合計、差引 = 総支給 − 控除）。値を直したあとの再確認に使う |
+| `payslipFromParsed(parsed, base?)` | `checkPayslip` の入力に直す。所定内の時間が無ければ、労働時間 − 残業 − 休日の時間 |
+| `parseQuality(parsed)` | 読み取り結果のよさの目安（OCR を何通りか試したときに選ぶため） |
+| `normalizeOcrText(s)` | 全角→半角、￥→¥、▲→− など |
+| `PARSE_FIELDS` | 取り出す項目の一覧（`key`・`title`・`type`・`group`） |
+
+- `fields` のキー: `hourlyWage`、`base`、`overtimePay`、`lateNightPay`、`holidayPay`、`otherPay`、`regularHours`、`workHours`、`overtimeHours`、`lateNightHours`、`holidayHours`、`workDays`、`health`、`care`、`childSupport`、`pension`、`employment`、`incomeTax`、`residentTax`、`otherDeduction`、`gross`、`totalDeductions`、`net`、`standardMonthly`、`dependents`、`payDate`。
+- `allowances`: 通勤手当・住宅手当などの手当 `{ name, kind, amount, line, raw, confidence, flags }`（`kind` は上の手当の表と同じ）。
+- `others`: 名前を知らない「〜手当」「〜費」など `{ name, section: 'pay' | 'deduct' | null, amount, ... }`。支給・控除の区分がわかるものは、合計の確認に入れます。
+- `confidence`（0〜1）: 名前の一致の度合い × 名前と値の組み方 × 数字の読みやすさ。O→0 などを直した、桁区切りが崩れていた、項目名が 1 文字違った、などで下がります。
+- `flags`: `ocr-fix`（文字を数字に直した）・`grouping`（桁区切りの形が崩れている）・`period-as-comma`・`spaced`・`fuzzy-label`・`type-guess`（金額か時間かを推した）・`range`（ありそうにない値）・`duplicate`・`unknown-label`・`verified`（合っている足し算に入っている）・`mismatch`（合わない足し算に入っている）・`suspect`（読み違いの候補）。
+- `suspect` の欄には、候補が 1 つなら `suggestion`（合計が合う値）、複数なら `possible` を付けます。1 桁違い・隣の 2 桁の入れ替わりだけを読み違いの候補にします（項目が 1 つ読めなかったときの差と見分けるため、桁数の違いは数えません）。
+- 都道府県・働いた期間・年齢などは読み取りません。
+
 ## 収録している期間
 
 | データ | 期間 |

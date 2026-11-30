@@ -3,3 +3,4 @@
 export * from './data.js';
 export * from './util.js';
 export * from './checks.js';
+export * from './parse.js';

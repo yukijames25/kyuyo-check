@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as K from '../core/index.js';
 import { buildHtml } from '../tools/build.mjs';
+import { PARSE_CASES, scoreParse } from './parse_cases.mjs';
 
 let pass = 0;
 let fail = 0;
@@ -126,6 +127,66 @@ t('bundle をそのまま Node で動かしても同じ結果', () => {
   vm.createContext(ctx);
   vm.runInContext(code + ';this.R = KyuyoCheck.withholdingTax(775200, 3).tax', ctx);
   eq(ctx.R, 59470);
+});
+
+// --- 互換: 前からある export は、名前も形もそのまま（worthit などが core を取り込んでいるため）
+t('前からある export がすべて残っている', () => {
+  const names = 'DATA_CHECKED PREFECTURES MINIMUM_WAGE_SOURCE MINIMUM_WAGES MINIMUM_WAGE_METHOD MINIMUM_WAGE_EXCLUDED PREMIUM_RATES PREMIUM_BASE_EXCLUDED EMPLOYMENT_RATES EMPLOYMENT_METHOD HEALTH_RATES CHILD_SUPPORT CARE_AGE HALF_AND_ROUNDING HEALTH_GRADES STANDARD_DECIDED PENSION WITHHOLDING COMMUTE_LIMIT roundHalfDown yen num isDate monthOf addMonths prevDay normalizePrefecture src normalizePayslip minimumWageAt minimumWagePeriods checkMinimumWage premiumBaseHourly checkOvertime checkLateNight checkHoliday standardFromPay healthRateSet healthRate healthPremium checkHealthInsurance pensionPremium checkPension employmentRateAt employmentPremium checkEmploymentInsurance withholdingTax checkIncomeTax checkTotals DISCLAIMER checkPayslip'.split(' ');
+  const missing = names.filter((n) => !(n in K));
+  if (missing.length) throw new Error(missing.join(', '));
+});
+t('core のファイルどうしで、トップレベルの名前がぶつからない（index.html では 1 つのスコープにまとめるため）', () => {
+  const seen = {};
+  for (const f of ['data', 'util', 'checks', 'parse']) {
+    const src = readFileSync(new URL('../core/' + f + '.js', import.meta.url), 'utf8');
+    for (const m of src.matchAll(/^(?:export\s+)?(?:const|let|var|function)\s+([A-Za-z0-9_$]+)/gm)) {
+      if (seen[m[1]]) throw new Error(m[1] + ' が ' + seen[m[1]] + ' と ' + f + ' の両方にある');
+      seen[m[1]] = f;
+    }
+  }
+});
+
+// --- 明細の文字の読み取り（core/parse.js）
+t('読み取り: 架空の明細 16 パターンの正解とすべて一致（tests/parse_eval.mjs と同じ採点）', () => {
+  for (const c of PARSE_CASES) {
+    const s = scoreParse(c, K.parsePayslipText(c.lines ? { lines: c.lines } : c.text));
+    if (s.correct !== s.total || s.extras.length || s.consistencyOk !== c.consistent || s.detected === false) throw new Error(c.id + ' ' + s.correct + '/' + s.total + ' ' + s.extras.join(','));
+  }
+});
+t('読み取り: 合わない欄が 1 つに絞れるとき、その欄に印と直す値の案を付ける', () => {
+  const p = K.parsePayslipText('総支給額 177,625\n健康保険 9,117\n控除合計 9,117\n差引支給額 148,988\n基本給 177,625');
+  eq(p.fields.net.flags.includes('suspect'), true); eq(p.fields.net.suggestion, 168508);
+});
+t('読み取り: 全角・O と l の取り違え・¥・円を読む', () => {
+  const p = K.parsePayslipText('基本給 ￥l5O,OOO円\n所得税 １，９６０円');
+  eq(p.fields.base.value, 150000); eq(p.fields.incomeTax.value, 1960);
+  if (!p.fields.base.flags.includes('ocr-fix') || p.fields.base.confidence >= 1) throw new Error('直した印と確信度の低下がない');
+});
+t('読み取り: どの行から取ったかを返す', () => {
+  const p = K.parsePayslipText('給与明細\n雇用保険\n888');
+  eq(p.fields.employment.value, 888); eq(p.fields.employment.line, 2); eq(p.fields.employment.raw, '888');
+});
+t('読み取り → checkPayslip の入力（所定内の時間は 労働時間 − 残業 − 休日）', () => {
+  const p = K.payslipFromParsed(K.parsePayslipText('労働時間 130:00\n残業時間 10:00\n時給 1,250\n通勤手当 6,000'));
+  eq(p.hours.regular, 120); eq(p.hourlyWage, 1250); eq(p.wageType, 'hourly'); eq(p.allowances[0].kind, 'commute');
+  eq(K.checkPayslip(p).checks.length > 0, true);
+});
+t('index.html: OCR は vendor/tesseract/ の中だけを読み、外に出ない設定', () => {
+  const h = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const csp = h.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
+  if (/https?:|\*/.test(csp)) throw new Error('CSP に外のホストがある: ' + csp);
+  for (const d of ["default-src 'none'", "connect-src 'self'", 'worker-src blob:', "form-action 'none'"]) if (csp.indexOf(d) < 0) throw new Error('CSP に ' + d + ' がない');
+  for (const s of ["OCR_BASE = 'vendor/tesseract/'", "workerPath: abs('worker.min.js')", "corePath: abs('core')", "langPath: abs('lang')", "cacheMethod: 'none'", 'workerBlobURL: true', 'worker.terminate()']) {
+    if (h.indexOf(s) < 0) throw new Error(s + ' がない');
+  }
+  // 外の URL は、出典（core/data.js にあるもの）と、このリポジトリ・公開ページだけ（どれもリンクとして表示するだけで、読み込まない）
+  const data = readFileSync(new URL('../core/data.js', import.meta.url), 'utf8');
+  const urls = (h.match(/https?:\/\/[^\s"'<>）)]+/g) || []).filter((u) => data.indexOf(u) < 0 && !/^https:\/\/(yukijames25\.github\.io\/kyuyo-check\/|github\.com\/yukijames25)/.test(u));
+  if (urls.length) throw new Error('外の URL: ' + urls.slice(0, 3).join(' '));
+});
+t('vendor/tesseract/ に必要なファイルとライセンス・出典がある', () => {
+  for (const f of ['tesseract.min.js', 'worker.min.js', 'core/tesseract-core-simd-lstm.wasm.js', 'core/tesseract-core-lstm.wasm.js', 'lang/jpn.traineddata',
+    'LICENSE-tesseract.js.md', 'core/LICENSE-tesseract.js-core', 'NOTICE.md']) readFileSync(new URL('../vendor/tesseract/' + f, import.meta.url));
 });
 
 console.log('\n' + pass + ' 件 OK / ' + fail + ' 件 NG');

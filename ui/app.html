@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<!-- CSP: 外への通信は止めたまま。写真の読み取り（OCR）のために、次の 3 つだけを同じオリジン（このサイトの中）に開けています。
+     script-src 'self' 'wasm-unsafe-eval' … vendor/tesseract/ の OCR エンジン（JS と WebAssembly）を読み込んで動かすため
+     worker-src blob: … OCR を別スレッド（blob の Worker）で動かすため。blob の Worker はこの CSP をそのまま受け継ぐので、Worker の中からも外へは出られない
+     connect-src 'self' … Worker が同じサイトの vendor/tesseract/lang/jpn.traineddata を読むため（外のサーバーには接続できない） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'self' 'wasm-unsafe-eval'; worker-src blob:; connect-src 'self'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <title>kyuyo-check 給与明細の検算</title>
 <!-- このファイルは tools/build.mjs が ui/app.html と core/*.js から作ります。直接編集しないでください。 -->
@@ -64,6 +68,19 @@
   textarea { width:100%; min-height:7em; font:inherit; font-size:13px; border:1px solid var(--line); border-radius:6px; background:var(--input); color:var(--ink); padding:6px; }
   .empty { color:var(--sub); border:1px dashed var(--line); border-radius:10px; padding:20px; text-align:center; }
   footer { margin-top:30px; font-size:12.5px; color:var(--sub); }
+  [hidden] { display:none !important; }
+  .reader { border:1px solid var(--line); background:var(--card); border-radius:10px; padding:10px 14px; margin:0 0 18px; }
+  .reader h2, .review h2 { font-size:16px; margin:0 0 4px; }
+  label.button { display:inline-block; font-size:15px; padding:8px 14px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; font-weight:800; cursor:pointer; }
+  label.button.off { background:var(--card); color:var(--sub); border-color:var(--line); font-weight:600; }
+  .review { border:2px solid var(--accent); background:var(--card); border-radius:10px; padding:10px 14px; margin:0 0 18px; }
+  .rvwrap { overflow-x:auto; }
+  table.rv { border-collapse:collapse; width:100%; font-size:14px; }
+  table.rv th, table.rv td { border-bottom:1px solid var(--line); padding:5px 6px; text-align:left; vertical-align:top; }
+  table.rv td.v { width:9.5em; } table.rv td.v input { padding:3px 6px; }
+  table.rv tr.low td { background:var(--confbg); } table.rv tr.bad td { background:var(--diffbg); }
+  .srcline { font-family:ui-monospace,Consolas,monospace; font-size:12px; color:var(--sub); word-break:break-all; }
+  .cons { margin:6px 0 10px; padding-left:18px; font-size:14px; } .cons li.ng { color:var(--diff); font-weight:700; } .cons li.okk { color:var(--ok); }
 </style>
 </head>
 <body>
@@ -74,6 +91,21 @@
     <b>これは目安です。</b>法的な判断や、正しい金額の確定はしません。気になる点は、まず会社（給与担当）に確認してください。
     入れた数字は<b>この画面の中だけ</b>で計算します。通信も保存もしません（閉じると消えます）。データの確認日: <span id="checked"></span>
   </div>
+
+  <section class="reader" aria-labelledby="readerTitle">
+    <h2 id="readerTitle">明細から読み取って入れる（任意）</h2>
+    <p class="hint">写真や貼り付けた文字は、この画面の中で読み取るだけです。保存も送信もしません。写真は読み取りが終わるとメモリから捨てます。読み取った値は、次の確認画面で直してから使います。</p>
+    <div class="btns">
+      <label class="button" id="photoLabel" for="photo">写真から読み取る</label><input id="photo" type="file" accept="image/*" hidden>
+      <button type="button" id="pasteOpen">明細のテキストを貼り付け</button>
+    </div>
+    <div id="ocrStatus" class="hint" aria-live="polite"></div>
+    <div id="pasteBox" hidden>
+      <textarea id="pasteText" aria-label="明細のテキスト" placeholder="PDF の明細を開いて全部選び、コピーしてここに貼り付けます"></textarea>
+      <div class="btns"><button type="button" class="primary" id="pasteRun">読み取る</button><button type="button" id="pasteEx">例を貼る（架空・読み違いあり）</button></div>
+    </div>
+  </section>
+  <section class="review" id="review" hidden aria-live="polite"></section>
 
   <div class="grid">
     <form id="f" autocomplete="off" onsubmit="return false">
@@ -319,6 +351,300 @@
         d_pension: 32940, d_employment: 2102, d_incomeTax: 5250, age: 45, standardMonthly: 360000, dependents: 2 },
       allowances: [{ name: '職務手当', amount: 10000, kind: 'other' }, { name: '住宅手当', amount: 15000, kind: 'housing' }, { name: '通勤手当', amount: 12000, kind: 'commute' }] });
   });
+
+  // ---- 明細から読み取る（写真の OCR / テキストの貼り付け）
+  // OCR エンジンは差し替えられる: window.KyuyoOcrEngine = { ready(): Promise<{ ok, reason }>, recognize(image, onProgress): Promise<{ lines: [{ text, bbox?, words? }] }> }
+  // 既定は vendor/tesseract/ の tesseract.js（同じサイトの中のファイルだけを読む。CDN には行かない）
+  var OCR_BASE = 'vendor/tesseract/';
+  function tesseractEngine() {
+    var loading = null;
+    function load() {
+      if (window.Tesseract) return Promise.resolve();
+      if (loading) return loading;
+      loading = new Promise(function (res, rej) {
+        var s = document.createElement('script');
+        s.src = OCR_BASE + 'tesseract.min.js';
+        s.onload = function () { res(); };
+        s.onerror = function () { loading = null; s.remove(); rej(new Error('missing')); };
+        document.head.appendChild(s);
+      });
+      return loading;
+    }
+    function toLines(data) {
+      var lines = data.lines;
+      if (!lines && data.blocks) {
+        lines = [];
+        data.blocks.forEach(function (b) { (b.paragraphs || []).forEach(function (p) { (p.lines || []).forEach(function (l) { lines.push(l); }); }); });
+      }
+      if (!lines) return { lines: String(data.text || '').split(/\n/).map(function (t) { return { text: t }; }) };
+      return { lines: lines.map(function (l) {
+        return { text: String(l.text || '').replace(/\n$/, ''), bbox: l.bbox,
+          words: (l.words || []).map(function (w) { return { text: w.text, bbox: w.bbox }; }) };
+      }) };
+    }
+    return {
+      name: 'tesseract.js 5.1.1（jpn）',
+      ready: function () {
+        // file:// で開いたときは、ブラウザが Worker と同じフォルダのファイル読み込みを止めるので使えない
+        if (location.protocol === 'file:') return Promise.resolve({ ok: false, reason: 'file' });
+        return load().then(function () { return { ok: !!window.Tesseract, reason: window.Tesseract ? null : 'missing' }; },
+          function () { return { ok: false, reason: 'missing' }; });
+      },
+      // opts.accept(結果) が true を返したら、残りの読み方は試さない
+      recognize: function (image, onProgress, opts) {
+        var abs = function (p) { return new URL(OCR_BASE + p, location.href).href; };
+        var worker = null;
+        // 読み方（ページの分け方）を 2 通り試す: 11 = ばらばらの文字を全部拾う（表に強い）、3 = 自動で段組みを見る
+        var passes = ['11', '3'];
+        var results = [];
+        var pass = 0;
+        function next() {
+          if (pass >= passes.length) return Promise.resolve();
+          var psm = passes[pass++];
+          return worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' })
+            .then(function () { return worker.recognize(image); })
+            .then(function (r) {
+              var res = toLines(r.data); res.pass = 'psm' + psm; results.push(res);
+              if (opts && opts.accept && opts.accept(res)) return;
+              return next();
+            });
+        }
+        return window.Tesseract.createWorker('jpn', 1, {
+          workerPath: abs('worker.min.js'), corePath: abs('core'), langPath: abs('lang'),
+          gzip: false, cacheMethod: 'none', workerBlobURL: true,
+          logger: function (m) { if (onProgress && m && typeof m.progress === 'number') onProgress(m.status, m.progress, pass, passes.length); }
+        }).then(function (w) { worker = w; return next(); })
+          .then(function () {
+            var res = results[results.length - 1];
+            res.alternatives = results.slice(0, -1);
+            return worker.terminate().then(function () { worker = null; return res; });
+          }, function (e) { var w = worker; worker = null; return (w ? w.terminate() : Promise.resolve()).then(function () { throw e; }, function () { throw e; }); });
+      }
+    };
+  }
+  var ocrEngine = window.KyuyoOcrEngine || tesseractEngine();
+
+  function status(msg) { $('ocrStatus').textContent = msg || ''; }
+  function engineMessage(reason) {
+    if (reason === 'file') return 'このファイルを直接開いたときは、写真の読み取りは使えません（ブラウザの制限）。ブラウザ版（https://yukijames25.github.io/kyuyo-check/）を使うか、「明細のテキストを貼り付け」を使ってください。';
+    return 'OCR エンジン未導入: 写真の読み取りは使えません（vendor/tesseract/ がありません）。「明細のテキストを貼り付け」を使ってください。';
+  }
+  ocrEngine.ready().then(function (r) {
+    if (!r.ok) { $('photoLabel').classList.add('off'); status(engineMessage(r.reason)); }
+  });
+
+  // 写真を読みやすくする: 幅 1600〜2400px 程度に拡大・縮小し、灰色にして、表の罫線（長い線）を消す。
+  // 画像はこの関数と OCR の中だけで使い、終わったら canvas を 0×0 にして捨てる（保存も送信もしない）
+  function prepareImage(file) {
+    if (!window.createImageBitmap) return Promise.resolve({ image: file, done: function () {} });
+    return createImageBitmap(file).then(function (bmp) {
+      var scale = Math.min(2400 / Math.max(bmp.width, bmp.height), Math.max(1, 1600 / bmp.width));
+      var c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      var g = c.getContext('2d', { willReadFrequently: true });
+      g.filter = 'grayscale(1)';
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      bmp.close();
+      removeRules(g, c.width, c.height);
+      return { image: c, done: function () { c.width = 0; c.height = 0; } };
+    }, function () { return { image: file, done: function () {} }; });
+  }
+  // 罫線を消す: 横は幅の 35% 以上、縦は高さの 3%（最低 25px）以上続く暗い線を白にする
+  function removeRules(g, w, h) {
+    var d = g.getImageData(0, 0, w, h); var p = d.data; var th = 140;
+    var lum = new Uint8Array(w * h);
+    for (var i = 0; i < w * h; i++) lum[i] = p[i * 4] * 0.3 + p[i * 4 + 1] * 0.59 + p[i * 4 + 2] * 0.11;
+    var runH = Math.round(w * 0.35);
+    for (var y = 0; y < h; y++) {
+      var r = 0;
+      for (var x = 0; x < w; x++) {
+        if (lum[y * w + x] < th) {
+          if (++r >= runH) { for (var k = x - r + 1; k <= x; k++) lum[y * w + k] = 255; for (k = x + 1; k < w && lum[y * w + k] < th; k++) lum[y * w + k] = 255; r = 0; }
+        } else r = 0;
+      }
+    }
+    var runV = Math.max(25, Math.round(h * 0.03));
+    for (x = 0; x < w; x++) {
+      r = 0;
+      for (y = 0; y <= h; y++) {
+        if (y < h && lum[y * w + x] < th) r++;
+        else { if (r >= runV) for (k = y - r; k < y; k++) lum[k * w + x] = 255; r = 0; }
+      }
+    }
+    for (i = 0; i < w * h; i++) p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = lum[i];
+    g.putImageData(d, 0, 0);
+    lum = null; d = null;
+  }
+
+  $('photo').addEventListener('change', function () {
+    var input = this;
+    var file = input.files && input.files[0];
+    input.value = ''; // 選んだファイルへの参照を、すぐに手放す
+    if (!file) return;
+    ocrEngine.ready().then(function (r) {
+      if (!r.ok) { status(engineMessage(r.reason)); file = null; return; }
+      status('読み取りの準備をしています…（この端末の中で動きます）');
+      return prepareImage(file).then(function (prep) {
+        file = null;
+        // 足し算が全部合ったら、そこで止める
+        var accept = function (res) { var pp = K.parsePayslipText(res); return pp.consistency.length >= 2 && pp.consistency.every(function (c) { return c.ok; }); };
+        return ocrEngine.recognize(prep.image, function (st, p, i, n) {
+          status((st === 'recognizing text' ? '読み取り中' + (n > 1 ? '（' + i + '/' + n + ' 回目）' : '') : '準備中（' + st + '）') + ' ' + Math.round(p * 100) + '%');
+        }, { accept: accept }).then(function (res) { prep.done(); return res; }, function (e) { prep.done(); throw e; });
+      }).then(function (res) {
+        // 何通りか読んだときは、足し算がいちばん合うものを使う
+        var best = null;
+        [res].concat(res.alternatives || []).forEach(function (x) {
+          var pp = K.parsePayslipText(x); var q = K.parseQuality(pp);
+          if (!best || q > best.q) best = { p: pp, q: q };
+        });
+        status('読み取りました。画像は捨てました。下の確認画面で、明細と見比べて直してください。');
+        openReview(best.p, '写真');
+      });
+    }).catch(function (e) { file = null; status('読み取れませんでした: ' + (e && e.message || e)); });
+  });
+
+  $('pasteOpen').addEventListener('click', function () { $('pasteBox').hidden = !$('pasteBox').hidden; if (!$('pasteBox').hidden) $('pasteText').focus(); });
+  $('pasteRun').addEventListener('click', function () {
+    var t = $('pasteText').value;
+    if (!t.trim()) { status('テキストが空です。'); return; }
+    openReview(K.parsePayslipText(t), '貼り付けたテキスト');
+  });
+  // 例: 架空の明細。OCR らしい読み違い（O と 0、l と 1、全角、桁区切りの崩れ）と、わざと 1 か所の読み違い（総支給額 177,625 → 177,525）を入れている
+  $('pasteEx').addEventListener('click', function () {
+    $('pasteText').value = ['給与明細書 2026年11月分', '支給日 2026年12月10日', '勤怠', '出勤日数 2O 所定内時間 l20.00 残業時間 lO.00 深夜時間 8.OO',
+      '時給 1,25O', '支給', '基本給 15O,OOO 時間外手当 l5, 625', '深夜手当 ２，０００ 通勤手当 10.000', '総支給額 ¥177,525', '控除',
+      '健康保険 9,117 子ども・子育て支援金 207', '厚生午金 16,470 雇用保険 888 所得税 1,960', '控除合計 28,642', '差引支給額 148,983'].join('\n');
+  });
+
+  // ---- 確認画面
+  var FORM_MAP = { hourlyWage: 'hourlyWage', base: 'p_base', overtimePay: 'p_overtime', lateNightPay: 'p_lateNight', holidayPay: 'p_holiday', otherPay: 'p_other',
+    regularHours: 'h_regular', overtimeHours: 'h_overtime', lateNightHours: 'h_lateNight', holidayHours: 'h_holiday',
+    health: 'd_health', care: 'd_care', childSupport: 'd_childSupport', pension: 'd_pension', employment: 'd_employment', incomeTax: 'd_incomeTax',
+    residentTax: 'd_residentTax', otherDeduction: 'd_other', gross: 'grossReported', net: 'netReported', standardMonthly: 'standardMonthly', dependents: 'dependents', payDate: 'payDate' };
+  var REVIEW_ONLY = { workHours: '所定内の時間が明細にないときは、ここから残業・休日の時間を引いて使います', workDays: '検算には使いません', totalDeductions: '合計の確認だけに使います' };
+  var KIND_LABEL = {}; KINDS.forEach(function (k) { KIND_LABEL[k[0]] = k[1]; });
+  var FLAG_TEXT = { 'ocr-fix': '文字を数字に直した（O→0 など）', 'grouping': '桁区切りの形が崩れている', 'period-as-comma': 'ピリオドを桁区切りとみなした', 'spaced': '数字の中の空白を詰めた',
+    'fuzzy-label': '項目名が 1 文字違う', 'type-guess': '金額か時間かを推した', 'range': 'ありそうにない値', 'duplicate': '同じ項目が 2 回あり、値が違う', 'unknown-label': '知らない項目名' };
+  var review = null;
+
+  function fmt(v) { return v === null || v === undefined ? '' : String(v); }
+
+  function openReview(parsed, from) {
+    review = { parsed: parsed, from: from };
+    var box = $('review'); box.innerHTML = ''; box.hidden = false;
+    box.appendChild(el('h2', '', '読み取った内容の確認（' + from + 'から）'));
+    box.appendChild(el('p', 'hint', '明細と見比べて、違うところは直してください。色の付いた行は、読み取りに自信がない（黄）・合計と合わない（赤）ところです。都道府県・働いた期間・年齢などは読み取りません。'));
+    var cons = el('ul', 'cons'); cons.id = 'rvCons'; box.appendChild(cons);
+    var wrap = el('div', 'rvwrap'); var tb = el('table', 'rv');
+    var thead = el('tr'); ['項目', '値', '読み取り元の行', '確かさ'].forEach(function (h) { thead.appendChild(el('th', '', h)); }); tb.appendChild(thead);
+    var rows = [];
+    K.PARSE_FIELDS.forEach(function (f) {
+      var rec = parsed.fields[f.key];
+      if (!rec) return;
+      rows.push({ term: 'f:' + f.key, title: f.title + (REVIEW_ONLY[f.key] ? '（' + REVIEW_ONLY[f.key] + '）' : ''), rec: rec, value: rec.value });
+    });
+    parsed.allowances.forEach(function (a, i) { rows.push({ term: 'a:' + i, title: a.name + '（' + (KIND_LABEL[a.kind] || a.kind) + '）', rec: a, value: a.amount }); });
+    parsed.others.forEach(function (o, i) {
+      rows.push({ term: 'o:' + i, title: o.name + '（' + (o.section === 'pay' ? 'その他の支給' : o.section === 'deduct' ? 'その他の控除' : '区分がわからないので使いません') + '）', rec: o, value: o.amount });
+    });
+    if (!rows.length) box.appendChild(el('div', 'empty', '項目を読み取れませんでした。写真なら明るく真上から撮り直すか、テキストの貼り付けを試してください。'));
+    rows.forEach(function (r) {
+      var tr = el('tr'); r.tr = tr;
+      tr.appendChild(el('td', '', r.title));
+      var td = el('td', 'v'); var inp = el('input'); inp.value = fmt(r.value); inp.setAttribute('aria-label', r.title);
+      inp.inputMode = r.rec.key === 'payDate' ? 'text' : 'decimal';
+      inp.addEventListener('input', recheck); r.input = inp; td.appendChild(inp);
+      if (r.rec.suggestion !== undefined) {
+        var sb = el('button', 'small', '→ ' + r.rec.suggestion.toLocaleString('ja-JP') + ' にする'); sb.type = 'button';
+        sb.addEventListener('click', function () { inp.value = String(r.rec.suggestion); recheck(); });
+        td.appendChild(sb);
+      }
+      tr.appendChild(td);
+      var src = el('td'); src.appendChild(el('div', 'srcline', '「' + (r.rec.raw || '') + '」' + (r.rec.line !== undefined ? '（' + (r.rec.line + 1) + ' 行目）' : '')));
+      var notes = (r.rec.flags || []).map(function (k) { return FLAG_TEXT[k]; }).filter(Boolean);
+      if (r.rec.possible) notes.push('合計からみると ' + r.rec.possible.map(function (v) { return v.toLocaleString('ja-JP'); }).join(' か ') + ' かもしれない');
+      if (notes.length) src.appendChild(el('div', 'hint', notes.join('・')));
+      tr.appendChild(src);
+      r.conf = el('td'); tr.appendChild(r.conf);
+      tb.appendChild(tr);
+    });
+    review.rows = rows;
+    wrap.appendChild(tb); box.appendChild(wrap);
+    (parsed.notes || []).forEach(function (n) { box.appendChild(el('p', 'hint', (n.line + 1) + ' 行目: ' + n.message)); });
+    var btns = el('div', 'btns');
+    var go = el('button', 'primary', 'この内容で計算'); go.type = 'button'; go.addEventListener('click', applyReview);
+    var cancel = el('button', '', 'やめる'); cancel.type = 'button'; cancel.addEventListener('click', closeReview);
+    btns.appendChild(go); btns.appendChild(cancel); box.appendChild(btns);
+    recheck();
+    if (!auto) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // 直した値で、parse の結果と同じ形を作り直す
+  function editedParsed() {
+    var p = review.parsed;
+    var out = { fields: {}, allowances: [], others: [], meta: p.meta };
+    review.rows.forEach(function (r) {
+      var s = r.input.value.trim();
+      var v = r.rec.key === 'payDate' ? (s || null) : K.num(s);
+      var k = r.term.slice(0, 1);
+      if (k === 'f') { if (v !== null) out.fields[r.rec.key] = { key: r.rec.key, title: r.rec.title, value: v, flags: [] }; }
+      else if (k === 'a') { if (v !== null) out.allowances.push({ name: r.rec.name, kind: r.rec.kind, amount: v }); }
+      else if (v !== null) out.others.push({ name: r.rec.name, section: r.rec.section, amount: v });
+    });
+    return out;
+  }
+  function recheck() {
+    var ep = editedParsed();
+    // 行と、作り直した結果の対応（空にした行は抜ける）
+    var termOf = {}; var ai = 0; var oi = 0;
+    review.rows.forEach(function (r) {
+      var k = r.term.slice(0, 1); var s = r.input.value.trim();
+      var has = r.rec.key === 'payDate' ? !!s : K.num(s) !== null;
+      if (!has) return;
+      if (k === 'f') termOf['f:' + r.rec.key] = r; else if (k === 'a') termOf['a:' + (ai++)] = r; else termOf['o:' + (oi++)] = r;
+    });
+    var res = K.checkParsedConsistency(ep);
+    var bad = {}; var good = {};
+    res.forEach(function (c) {
+      if (c.ok) { c.terms.forEach(function (t) { if (termOf[t]) good[termOf[t].term] = true; }); return; }
+      // 合わない式: 読み違いの候補がわかればその欄だけ、わからなければ式の欄すべてに印を付ける
+      var cands = c.candidates && c.candidates.length ? c.candidates.map(function (cd) { return cd.term; }) : c.terms;
+      cands.forEach(function (t) { if (termOf[t]) bad[termOf[t].term] = c.candidates && c.candidates.length ? 2 : 1; });
+    });
+    var cons = $('rvCons'); cons.innerHTML = '';
+    if (!res.length) cons.appendChild(el('li', '', '合計の欄が読み取れなかったので、足し算の確認はしていません。'));
+    res.forEach(function (c) { cons.appendChild(el('li', c.ok ? 'okk' : 'ng', c.title + ': ' + (c.ok ? '合っています' : c.message))); });
+    review.rows.forEach(function (r) {
+      var edited = r.input.value.trim() !== fmt(r.value);
+      var low = !edited && !good[r.term] && (r.rec.confidence !== undefined && r.rec.confidence < 0.75);
+      var isBad = !!bad[r.term] && !good[r.term] || bad[r.term] === 2;
+      r.tr.className = isBad ? 'bad' : (low ? 'low' : '');
+      r.conf.textContent = edited ? '直した' : isBad ? '合計と合わない' : good[r.term] ? '合計と一致' : (r.rec.confidence !== undefined ? Math.round(r.rec.confidence * 100) + '%' : '');
+    });
+  }
+  var MAPPED = Object.keys(FORM_MAP).map(function (k) { return FORM_MAP[k]; });
+  function applyReview() {
+    var p = K.payslipFromParsed(editedParsed());
+    MAPPED.forEach(function (id) { $(id).value = ''; });
+    $('allowances').innerHTML = '';
+    if (p.wageType === 'hourly') { document.querySelector('input[name=wageType][value=hourly]').checked = true; showWage(); }
+    var set = function (id, v) { if (v !== null && v !== undefined) $(id).value = v; };
+    set('hourlyWage', p.hourlyWage); set('payDate', p.payDate);
+    set('h_regular', p.hours.regular); set('h_overtime', p.hours.overtime); set('h_lateNight', p.hours.lateNight); set('h_holiday', p.hours.holiday);
+    set('p_base', p.pay.base); set('p_overtime', p.pay.overtime); set('p_lateNight', p.pay.lateNight); set('p_holiday', p.pay.holiday); set('p_other', p.pay.other);
+    set('grossReported', p.grossReported); set('netReported', p.netReported);
+    ['health', 'care', 'childSupport', 'pension', 'employment', 'incomeTax', 'residentTax', 'other'].forEach(function (k) { set('d_' + k, p.deductions[k]); });
+    set('standardMonthly', p.standardMonthly); set('dependents', p.dependents);
+    p.allowances.forEach(addAllowance);
+    closeReview();
+    status('読み取った値を入れました。都道府県・働いた期間・年齢なども確かめてから、結果を見てください。');
+    $('run').click();
+  }
+  function closeReview() {
+    // 読み取りの結果（明細の文字）も、ここで手放す
+    review = null; $('review').innerHTML = ''; $('review').hidden = true;
+  }
   $('clear').addEventListener('click', clearAll);
   // #demo1 / #demo2 で開くと、例を入れて検算した状態で開く（説明用の画面写真のため）
   if (auto) { $(location.hash === '#demo1' ? 'ex1' : 'ex2').click(); $('run').click(); }

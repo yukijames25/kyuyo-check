@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
-const order = ['core/data.js', 'core/util.js', 'core/checks.js'];
+const order = ['core/data.js', 'core/util.js', 'core/checks.js', 'core/parse.js'];
 
 export function bundleCore() {
   const names = [];

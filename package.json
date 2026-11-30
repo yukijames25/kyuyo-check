@@ -11,7 +11,9 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "test": "node tests/run_tests.mjs",
-    "eval": "node tests/eval_cases.mjs"
+    "eval": "node tests/eval_cases.mjs",
+    "eval:parse": "node tests/parse_eval.mjs",
+    "test:ocr": "node tests/ocr/run.mjs"
   },
   "engines": { "node": ">=18" }
 }

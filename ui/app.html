@@ -394,17 +394,19 @@
       recognize: function (image, onProgress, opts) {
         var abs = function (p) { return new URL(OCR_BASE + p, location.href).href; };
         var worker = null;
-        // 読み方（ページの分け方）を 2 通り試す: 11 = ばらばらの文字を全部拾う（表に強い）、3 = 自動で段組みを見る
-        var passes = ['11', '3'];
+        // 画像（白黒・灰色）× 読み方（ページの分け方）を順に試す: 11 = ばらばらの文字を全部拾う（表に強い）、3 = 自動で段組みを見る
+        var images = Array.isArray(image) ? image : [image];
+        var passes = [];
+        images.forEach(function (im) { ['11', '3'].forEach(function (psm) { passes.push({ image: im, psm: psm }); }); });
         var results = [];
         var pass = 0;
         function next() {
           if (pass >= passes.length) return Promise.resolve();
-          var psm = passes[pass++];
-          return worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' })
-            .then(function () { return worker.recognize(image); })
+          var ps = passes[pass++];
+          return worker.setParameters({ tessedit_pageseg_mode: ps.psm, preserve_interword_spaces: '1' })
+            .then(function () { return worker.recognize(ps.image); })
             .then(function (r) {
-              var res = toLines(r.data); res.pass = 'psm' + psm; results.push(res);
+              var res = toLines(r.data); res.pass = pass; results.push(res);
               if (opts && opts.accept && opts.accept(res)) return;
               return next();
             });
@@ -433,47 +435,31 @@
     if (!r.ok) { $('photoLabel').classList.add('off'); status(engineMessage(r.reason)); }
   });
 
-  // 写真を読みやすくする: 幅 1600〜2400px 程度に拡大・縮小し、灰色にして、表の罫線（長い線）を消す。
-  // 画像はこの関数と OCR の中だけで使い、終わったら canvas を 0×0 にして捨てる（保存も送信もしない）
+  // 写真を読みやすくする（core/image.js の preprocessForOcr）: 灰色 → 照明のむらをならす → 傾きを直す → 文字の高さが 36px くらいになるよう拡大・縮小
+  // → 文字のある範囲を切り出す → 二値化 → 罫線を消す。すべてこの端末の中で行い、画像は canvas を 0×0 にして捨てる（保存も送信もしない）
   function prepareImage(file) {
-    if (!window.createImageBitmap) return Promise.resolve({ image: file, done: function () {} });
+    if (!window.createImageBitmap) return Promise.resolve({ image: file, info: null, done: function () {} });
     return createImageBitmap(file).then(function (bmp) {
-      var scale = Math.min(2400 / Math.max(bmp.width, bmp.height), Math.max(1, 1600 / bmp.width));
+      var s = Math.min(1, 3200 / Math.max(bmp.width, bmp.height));
       var c = document.createElement('canvas');
-      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
       var g = c.getContext('2d', { willReadFrequently: true });
-      g.filter = 'grayscale(1)';
       g.drawImage(bmp, 0, 0, c.width, c.height);
       bmp.close();
-      removeRules(g, c.width, c.height);
-      return { image: c, done: function () { c.width = 0; c.height = 0; } };
-    }, function () { return { image: file, done: function () {} }; });
-  }
-  // 罫線を消す: 横は幅の 35% 以上、縦は高さの 3%（最低 25px）以上続く暗い線を白にする
-  function removeRules(g, w, h) {
-    var d = g.getImageData(0, 0, w, h); var p = d.data; var th = 140;
-    var lum = new Uint8Array(w * h);
-    for (var i = 0; i < w * h; i++) lum[i] = p[i * 4] * 0.3 + p[i * 4 + 1] * 0.59 + p[i * 4 + 2] * 0.11;
-    var runH = Math.round(w * 0.35);
-    for (var y = 0; y < h; y++) {
-      var r = 0;
-      for (var x = 0; x < w; x++) {
-        if (lum[y * w + x] < th) {
-          if (++r >= runH) { for (var k = x - r + 1; k <= x; k++) lum[y * w + k] = 255; for (k = x + 1; k < w && lum[y * w + k] < th; k++) lum[y * w + k] = 255; r = 0; }
-        } else r = 0;
-      }
-    }
-    var runV = Math.max(25, Math.round(h * 0.03));
-    for (x = 0; x < w; x++) {
-      r = 0;
-      for (y = 0; y <= h; y++) {
-        if (y < h && lum[y * w + x] < th) r++;
-        else { if (r >= runV) for (k = y - r; k < y; k++) lum[k * w + x] = 255; r = 0; }
-      }
-    }
-    for (i = 0; i < w * h; i++) p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = lum[i];
-    g.putImageData(d, 0, 0);
-    lum = null; d = null;
+      var src = g.getImageData(0, 0, c.width, c.height);
+      var pre = K.preprocessForOcr(src.data, c.width, c.height, { alsoGray: true });
+      src = null; c.width = 0; c.height = 0;
+      // 白黒にしたものと、ならした灰色のもの。OCR はこの 2 枚を順に試す
+      var toCanvas = function (px) {
+        var cv = document.createElement('canvas'); cv.width = pre.width; cv.height = pre.height;
+        var cg = cv.getContext('2d'); var im = cg.createImageData(pre.width, pre.height);
+        for (var i = 0, j = 0; i < px.length; i++, j += 4) { im.data[j] = im.data[j + 1] = im.data[j + 2] = px[i]; im.data[j + 3] = 255; }
+        cg.putImageData(im, 0, 0); return cv;
+      };
+      var imgs = [toCanvas(pre.data), toCanvas(pre.gray)];
+      pre.data = null; pre.gray = null;
+      return { image: imgs, info: pre.info, done: function () { imgs.forEach(function (cv) { cv.width = 0; cv.height = 0; }); imgs = []; } };
+    }, function () { return { image: file, info: null, done: function () {} }; });
   }
 
   $('photo').addEventListener('change', function () {

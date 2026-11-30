@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import * as K from '../core/index.js';
 import { buildHtml } from '../tools/build.mjs';
 import { PARSE_CASES, scoreParse } from './parse_cases.mjs';
+import * as IM from '../core/image.js';
 
 let pass = 0;
 let fail = 0;
@@ -137,7 +138,7 @@ t('前からある export がすべて残っている', () => {
 });
 t('core のファイルどうしで、トップレベルの名前がぶつからない（index.html では 1 つのスコープにまとめるため）', () => {
   const seen = {};
-  for (const f of ['data', 'util', 'checks', 'parse']) {
+  for (const f of ['data', 'util', 'checks', 'parse', 'image']) {
     const src = readFileSync(new URL('../core/' + f + '.js', import.meta.url), 'utf8');
     for (const m of src.matchAll(/^(?:export\s+)?(?:const|let|var|function)\s+([A-Za-z0-9_$]+)/gm)) {
       if (seen[m[1]]) throw new Error(m[1] + ' が ' + seen[m[1]] + ' と ' + f + ' の両方にある');
@@ -187,6 +188,67 @@ t('index.html: OCR は vendor/tesseract/ の中だけを読み、外に出ない
 t('vendor/tesseract/ に必要なファイルとライセンス・出典がある', () => {
   for (const f of ['tesseract.min.js', 'worker.min.js', 'core/tesseract-core-simd-lstm.wasm.js', 'core/tesseract-core-lstm.wasm.js', 'lang/jpn.traineddata',
     'LICENSE-tesseract.js.md', 'core/LICENSE-tesseract.js-core', 'NOTICE.md']) readFileSync(new URL('../vendor/tesseract/' + f, import.meta.url));
+});
+
+// --- 写真の前処理（core/image.js。DOM なしで動く）
+// 架空の「文字」（24px の黒い四角）を行に並べ、deg 度傾けた RGBA 画像を作る。shadow なら左半分を暗くする（影）
+function synth(deg, shadow) {
+  const w = 900; const h = 700; const a = deg * Math.PI / 180;
+  const px = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const rx = x - w / 2; const ry = y - h / 2;
+    const ox = Math.cos(a) * rx + Math.sin(a) * ry + w / 2; const oy = -Math.sin(a) * rx + Math.cos(a) * ry + h / 2;
+    const dark = shadow && x < w / 2;
+    let v = dark ? 120 : 235;
+    const row = Math.floor((oy - 150) / 50); const col = Math.floor((ox - 150) / 30);
+    const cy = (oy - 150) % 50; const cx = (ox - 150) % 30;
+    // 「口」に横棒 1 本の形（塗りつぶしの四角だと、文字ではなく塊とみなされるため）
+    if (row >= 0 && row < 8 && col >= 0 && col < 20 && cy < 24 && cx < 20 && (cy < 3 || cy >= 21 || cx < 3 || cx >= 17 || (cy >= 11 && cy < 14))) v = dark ? 40 : 60;
+    const i = (y * w + x) * 4; px[i] = px[i + 1] = px[i + 2] = v; px[i + 3] = 255;
+  }
+  return { px, w, h };
+}
+t('前処理: 傾き 3° を見つけ、文字の高さを測り、文字が 36px くらいになるよう拡大する', () => {
+  const s = synth(3, false);
+  const r = IM.preprocessForOcr(s.px, s.w, s.h);
+  if (Math.abs(r.info.skew - 3) > 0.3) throw new Error('傾き ' + r.info.skew);
+  if (Math.abs(r.info.textHeight - 24) > 4) throw new Error('文字の高さ ' + r.info.textHeight);
+  if (Math.abs(r.info.scale - 36 / r.info.textHeight) > 0.05) throw new Error('倍率 ' + r.info.scale);
+  eq(r.data.length, r.width * r.height);
+  if (!r.data.every((v) => v === 0 || v === 255)) throw new Error('二値になっていない');
+});
+t('前処理: 傾き −5° と影（照明のむら）があっても、影の中の文字を残す', () => {
+  const s = synth(-5, true);
+  const r = IM.preprocessForOcr(s.px, s.w, s.h);
+  if (Math.abs(r.info.skew + 5) > 0.3) throw new Error('傾き ' + r.info.skew);
+  let leftInk = 0; let ink = 0;
+  for (let y = 0; y < r.height; y++) for (let x = 0; x < r.width; x++) if (r.data[y * r.width + x] === 0) { ink++; if (x < r.width / 2) leftInk++; }
+  if (leftInk < ink * 0.3) throw new Error('影の側の文字が消えた ' + leftInk + '/' + ink);
+  if (ink > r.data.length * 0.5) throw new Error('黒が多すぎる（影がつぶれた）');
+});
+t('前処理: 大津法のしきい値と、罫線の検出', () => {
+  const g = new Uint8ClampedArray(200).map((_, i) => (i < 100 ? 30 : 220));
+  const th = IM.otsuThreshold(g); if (th < 30 || th >= 220) throw new Error('しきい値 ' + th);
+  const w = 400; const h = 100; const b = new Uint8ClampedArray(w * h).fill(255);
+  for (let x = 0; x < w; x++) b[50 * w + x] = 0;
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) b[y * w + x] = 0;
+  const mask = IM.removeRuleLines(b, w, h, 20);
+  eq(mask[50 * w + 200], 1); eq(mask[20 * w + 20], 0);
+});
+t('読み取り: 取り違えやすい字（年→午、険→除、税→悦）と C→0 を直す', () => {
+  const p = K.parsePayslipText('厚生午金 2C.130\n雇用保除 1,125\n所得悦 4,770');
+  eq(p.fields.pension.value, 20130); eq(p.fields.employment.value, 1125); eq(p.fields.incomeTax.value, 4770);
+});
+t('読み取り: 桁区切りのあとの余分な桁（225,0000）は 225,000 と読み、足し算で確かめる', () => {
+  const p = K.parsePayslipText('基本給 200,000\n通勤手当 25,000\n総支給額 225,0000');
+  eq(p.fields.gross.value, 225000); if (!p.fields.gross.flags.includes('verified')) throw new Error(p.fields.gross.flags.join(','));
+});
+t('読み取り: 足し算が合う別の読みが 1 つに決まるときだけ使う（1,5625 → 15,625）', () => {
+  const p = K.parsePayslipText('基本給 150,000\n通勤手当 1,5625\n総支給額 165,625');
+  eq(p.allowances[0].amount, 15625); if (!p.allowances[0].flags.includes('corrected')) throw new Error('印がない');
+});
+t('読み取り: 項目名と値のあいだの「ー」を負の記号と読まない', () => {
+  eq(K.parsePayslipText('住民税 ーー 12300円').fields.residentTax.value, 12300);
 });
 
 console.log('\n' + pass + ' 件 OK / ' + fail + ' 件 NG');

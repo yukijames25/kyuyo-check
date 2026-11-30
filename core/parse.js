@@ -86,7 +86,7 @@ const PS_ITEM_SUFFIX = /(手当|費|給|金|料|税|保険|代|額|控除|積立
 // OCR がよく取り違える漢字は、比べる前にそろえる（給与明細の項目名に出てこない字だけ）
 const PS_KANJI_FIX = { '動': '勤', '勒': '勤', '勸': '勤', '倹': '険', '験': '険', '検': '険', '剣': '険', '稅': '税', '説': '税', '脱': '税', '兌': '税', '絵': '給', '拾': '給', '恰': '給' };
 function psLabelKey(s) {
-  return String(s).normalize('NFKC').replace(/[\s:;・･,、。.()\[\]{}【】「」『』<>〈〉《》|｜\-_=*※#'"’”〔〕~～/]/g, '')
+  return String(s).normalize('NFKC').replace(/[\s:;・･,、。.()\[\]{}【】「」『』<>〈〉《》|｜\-_=*※#'"’”〔〕~～/ー―—–‐+]/g, '')
     .replace(/[動勒勸倹験検剣稅説脱兌絵拾恰]/g, function (c) { return PS_KANJI_FIX[c]; });
 }
 
@@ -112,7 +112,7 @@ function psIndex() {
 }
 
 // OCR の取り違え（O→0、l→1 など）を、数字のとなりにあるときだけ直す
-const PS_CONFUSE = { O: '0', o: '0', D: '0', Q: '0', l: '1', I: '1', '|': '1', i: '1', '!': '1', S: '5', s: '5', B: '8', Z: '2', z: '2', b: '6', g: '9', q: '9' };
+const PS_CONFUSE = { O: '0', o: '0', D: '0', Q: '0', C: '0', c: '0', U: '0', l: '1', I: '1', '|': '1', i: '1', '!': '1', S: '5', s: '5', B: '8', Z: '2', z: '2', b: '6', g: '9', q: '9' };
 function psFixDigits(s) {
   const a = s.split('');
   const fixed = new Array(a.length).fill(false);
@@ -154,7 +154,7 @@ function psFixDigits(s) {
 export function normalizeOcrText(s) {
   let t = String(s === null || s === undefined ? '' : s).normalize('NFKC');
   t = t.replace(/　/g, ' ').replace(/[\\￥]/g, '¥').replace(/[▲△]/g, '-')
-    .replace(/[−–—―‐‑ー](?=\s*[¥\d])/g, '-').replace(/[，]/g, ',').replace(/(\d)\s*[、]\s*(?=\d{3})/g, '$1,');
+    .replace(/(^|[\s:：])[−–—―‐‑](?=[¥\d])/g, '$1-').replace(/(^|[\s:：])ー(?=\d)/g, '$1 ').replace(/[，]/g, ',').replace(/(\d)\s*[、]\s*(?=\d{3})/g, '$1,');
   return t;
 }
 
@@ -162,7 +162,7 @@ export function normalizeOcrText(s) {
 // 日付（2026年11月分、令和8年12月10日、2026/12/10）は先に取り出す（年や月を金額と取り違えないため）
 const PS_DATE_RE = /(?:(\d{4})|(?:令和|R)\s*(\d{1,2}|元))\s*[年/.\-]\s*(\d{1,2})\s*(?:[月/.\-]\s*(?:(\d{1,2})\s*日?)?)?\s*(分|支給|支払)?/g;
 const PS_MONTH_RE = /(?<![\d年])(\d{1,2})\s*月\s*分/g;
-const PS_VAL_RE = /(-\s*)?(¥\s*)?(\d(?:[,.]\s(?=\d{3}(?!\d))|[\d,.]|\s(?=[,.]\s*\d))*)(\s*(?:時間\s*\d{1,2}\s*分|時間|[hH](?:rs?)?(?:\s*\d{1,2}\s*[mM])?|分|日|円|人|%|:\s*\d{2})(?![぀-ヿ一-鿿]))?/g;
+const PS_VAL_RE = /((?<=^|[\s:：])-)?(¥\s*)?(\d(?:[,.]\s(?=\d{3}(?!\d))|[\d,.]|\s(?=[,.]\s*\d))*)(\s*(?:時間\s*\d{1,2}\s*分|時間|[hH](?:rs?)?(?:\s*\d{1,2}\s*[mM])?|分|日|円|人|%|:\s*\d{2})(?![぀-ヿ一-鿿]))?/g;
 
 function psTokenizeLine(line, lineIndex) {
   let t = normalizeOcrText(line.text);
@@ -283,23 +283,55 @@ function psEdit1(a, b) {
   }
   return d + (la - i) + (lb - j);
 }
+// OCR が取り違えやすい字の組（形が似ている字）。同じ組の中の置きかえは、ふつうの 1 文字違いの半分の重さに数える
+// 決め打ちにならないよう、置きかえを「安く」するだけで、どの名前に合わせるかは編集距離で決める
+const PS_LOOKALIKE = ['給絵結紿拾', '年午牛', '税悦説祝現', '険除験検陰', '保係', '健徒建婦', '厚庫原', '金全', '控捧接', '除陸隊', '勤動', '額頼客額', '雇庸誠',
+  '支文', '合令', '手于チ', '当ヨ', '計針', '費融貨', '料科', '所听', '源原', '得復', '住佳', '民氏', '残殘', '業華', '深探', '夜液', '休体', '時特', '間問閲',
+  '数教', '基墓', '本木', '日目曰', '外处', '引弓', '差羞', '総絵', '介全', '護穫', '育盲'];
+const PS_LOOK = {};
+PS_LOOKALIKE.forEach(function (grp, gi) { for (const ch of grp) (PS_LOOK[ch] = PS_LOOK[ch] || []).push(gi); });
+function psLookalike(a, b) {
+  const x = PS_LOOK[a]; const y = PS_LOOK[b];
+  if (!x || !y) return false;
+  return x.some(function (g) { return y.indexOf(g) >= 0; });
+}
+// 重みつきの編集距離（似た字の置きかえ 0.4、ほかの置きかえ・抜け・余分 1）
+function psWeightedEdit(a, b) {
+  const la = a.length; const lb = b.length;
+  let prev = new Array(lb + 1); let cur = new Array(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
+  for (let i = 1; i <= la; i++) {
+    cur[0] = i;
+    for (let j = 1; j <= lb; j++) {
+      const sub = a[i - 1] === b[j - 1] ? 0 : (psLookalike(a[i - 1], b[j - 1]) ? 0.4 : 1);
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + sub);
+    }
+    const t = prev; prev = cur; cur = t;
+  }
+  return prev[lb];
+}
 function psFuzzy(text) {
   const idx = psIndex();
-  let best = null;
-  if (text.length >= 3) {
+  let best = null; let bestCost = Infinity;
+  if (text.length >= 2) {
     for (let k = 0; k < idx.list.length; k++) {
       const e = idx.list[k];
-      if (e.key.length < 3 || e.concept.sectionTotal) continue;
-      if (psEdit1(text, e.key) === 1 && (!best || e.key.length > best.key.length)) best = e;
+      if (e.key.length < 2 || e.concept.sectionTotal) continue;
+      if (Math.abs(e.key.length - text.length) > 2) continue;
+      const cost = psWeightedEdit(text, e.key);
+      // 許す重さ: 2 文字の名前は似た字 1 つまで、3〜4 文字は 1、5 文字以上は 長さ × 0.3
+      const limit = e.key.length <= 2 ? 0.4 : e.key.length <= 4 ? 1 : e.key.length * 0.3;
+      if (cost > 0 && cost <= limit && (cost < bestCost || (cost === bestCost && e.key.length > best.key.length))) { best = e; bestCost = cost; }
     }
   }
-  if (best) return { concept: best.concept, text: text, conf: 0.65, how: 'fuzzy', alias: best.alias };
+  if (best) return { concept: best.concept, text: text, conf: Math.max(0.45, 0.75 - 0.15 * bestCost), how: 'fuzzy', alias: best.alias };
   return { concept: null, text: text, conf: 0.6, how: 'unknown' };
 }
 
 // ---- 値の読み取り
 function psReadNumber(tok, type) {
   const flags = [];
+  const alts = [];
   let conf = 1;
   let d = tok.digits.replace(/\s+/g, '');
   if (d !== tok.digits) { conf *= 0.9; flags.push('spaced'); }
@@ -316,17 +348,28 @@ function psReadNumber(tok, type) {
     value = Math.round(value * 100) / 100;
   } else {
     // 金額・日数・人数: 小数点の 3 桁は桁区切りの読み違いとみなす
-    let s = d;
+    let s = d.replace(/[,.]{2,}/g, ',');
+    if (s !== d) { conf *= 0.85; flags.push('grouping'); }
     if (/^\d{1,3}(\.\d{3})+$/.test(s) && type === 'yen') { s = s.replace(/\./g, ','); conf *= 0.8; flags.push('period-as-comma'); }
-    if (/[.]/.test(s)) {
+    const tail = type === 'yen' && s.match(/^(\d{1,3}(?:[.,]\d{3})+)(\d{1,2})$/);
+    if (tail) {
+      // 「225,0000」: 桁区切りのあとに 1〜2 桁が余分（「円」を 0 と読んだなど）。区切りの形に合う 225,000 を使い、全部の桁も候補に残す
+      s = tail[1].replace(/\./g, ','); conf *= 0.6; flags.push('trailing-digits');
+      alts.push(Number((tail[1] + tail[2]).replace(/[.,]/g, '')));
+    } else if (/[.]/.test(s)) {
       if (type === 'yen') { conf *= 0.6; flags.push('grouping'); s = s.replace(/\.\d{1,2}$/, '').replace(/\./g, ''); }
     }
-    if (/,/.test(s) && !/^\d{1,3}(,\d{3})+$/.test(s)) { conf *= 0.6; flags.push('grouping'); }
+    if (/,/.test(s) && !/^\d{1,3}(,\d{3})+$/.test(s)) {
+      conf *= 0.6; flags.push('grouping');
+      // 「1,5625」「17,7625」など: 区切りの位置から見て、余分な 1 桁を落とした読みも候補に
+      const m = s.match(/^(\d{1,3}),(\d{4})$/);
+      if (m) { alts.push(Number(m[1] + m[2].slice(0, 3))); alts.push(Number(m[1] + m[2].slice(1))); }
+    }
     value = Number(s.replace(/,/g, ''));
   }
   if (!isFinite(value)) return null;
   if (tok.neg) value = -value;
-  return { value: value, conf: conf, flags: flags };
+  return { value: value, conf: conf, flags: flags, alts: alts.filter(function (a) { return isFinite(a) && a !== value; }) };
 }
 
 // 値の種類（金額・時間・日数・人数）を、単位と形から推す
@@ -453,6 +496,7 @@ export function parsePayslipText(input) {
     const f = PS_FIELD_MAP[key];
     const rec = { key: key, title: f ? f.title : key, value: value, line: info.line, raw: lines[info.line] ? lines[info.line].text : '', label: info.label,
       confidence: Math.round(info.conf * 100) / 100, flags: info.flags.slice(), how: info.how };
+    if (info.alts && info.alts.length) rec.alts = info.alts.slice();
     if (!psPlausible(key, value)) { rec.flags.push('range'); rec.confidence = Math.round(rec.confidence * 50) / 100; }
     if (fields[key]) {
       const prev = fields[key];
@@ -488,7 +532,7 @@ export function parsePayslipText(input) {
         if (vt.type !== 'yen') return;
         const n = psReadNumber(tok, 'yen');
         if (!n) return;
-        allowances.push({ name: lb.text, kind: concept.allowance, amount: n.value, line: lb.line === tok.line ? tok.line : tok.line, raw: lines[tok.line].text,
+        allowances.push({ name: lb.text, kind: concept.allowance, amount: n.value, alts: n.alts.length ? n.alts : undefined, line: tok.line, raw: lines[tok.line].text,
           label: lb.text, confidence: Math.round(conf * n.conf * 100) / 100, flags: n.flags.concat(lb.how === 'fuzzy' ? ['fuzzy-label'] : []), how: how });
         return;
       }
@@ -496,7 +540,7 @@ export function parsePayslipText(input) {
         if (vt.type !== 'yen') return;
         const n = psReadNumber(tok, 'yen');
         if (!n) return;
-        others.push({ name: lb.text, section: s, amount: n.value, line: tok.line, raw: lines[tok.line].text, confidence: Math.round(conf * n.conf * 100) / 100, flags: n.flags.concat(['unknown-label']), how: how });
+        others.push({ name: lb.text, section: s, amount: n.value, alts: n.alts.length ? n.alts : undefined, line: tok.line, raw: lines[tok.line].text, confidence: Math.round(conf * n.conf * 100) / 100, flags: n.flags.concat(['unknown-label']), how: how });
         return;
       }
       let key = concept.fields[vt.type];
@@ -512,7 +556,7 @@ export function parsePayslipText(input) {
       const n = psReadNumber(tok, vt.type);
       if (!n) return;
       if (lb.how === 'fuzzy') flags.push('fuzzy-label');
-      record(key, n.value, { line: tok.line, label: lb.text, conf: conf * n.conf, flags: flags.concat(n.flags), how: how });
+      record(key, n.value, { line: tok.line, label: lb.text, conf: conf * n.conf, flags: flags.concat(n.flags), how: how, alts: n.alts });
     });
   }
 
@@ -631,6 +675,7 @@ export function parsePayslipText(input) {
 
   // 支給日の年がないときなどは使わない。対象月は meta に
   const parsed = { fields: fields, allowances: allowances, others: others, meta: meta, notes: notes, lines: lines.map(function (l) { return l.text; }) };
+  psResolveByAlternatives(parsed);
   parsed.consistency = checkParsedConsistency(parsed);
   // 整合の結果を各欄の印に反映する
   parsed.consistency.forEach(function (c) {
@@ -650,6 +695,40 @@ export function parsePayslipText(input) {
     });
   });
   return parsed;
+}
+
+// 桁区切りの形から、別の読み方（alts）を持つ欄がある: その欄だけを別の読みに変えると、合わなかった足し算が合い、
+// 合っていた足し算も崩れないときに限り、別の読みを使う（flags に 'corrected'。元の読みは readAs に残す）
+function psResolveByAlternatives(parsed) {
+  for (let round = 0; round < 3; round++) {
+    const base = checkParsedConsistency(parsed);
+    const failing = base.filter(function (c) { return !c.ok; });
+    if (!failing.length) return;
+    const okCount = base.length - failing.length;
+    let best = null;
+    const terms = {};
+    base.forEach(function (c) { c.terms.forEach(function (t) { terms[t] = true; }); });
+    Object.keys(terms).forEach(function (t) {
+      const rec = psTermRecord(parsed, t);
+      if (!rec || !rec.alts) return;
+      const key = rec.value !== undefined ? 'value' : 'amount';
+      const orig = rec[key];
+      rec.alts.forEach(function (alt) {
+        rec[key] = alt;
+        const r = checkParsedConsistency(parsed);
+        const ok = r.filter(function (c) { return c.ok; }).length;
+        const kept = base.every(function (c, i) { return !c.ok || r[i].ok; });
+        if (kept && ok > okCount && (!best || ok > best.ok)) best = { rec: rec, key: key, alt: alt, orig: orig, ok: ok, n: 1 };
+        else if (best && kept && ok === best.ok && best.rec !== rec) best.n++;
+        rec[key] = orig;
+      });
+    });
+    if (!best || best.n > 1) return;
+    best.rec.readAs = best.orig;
+    best.rec[best.key] = best.alt;
+    best.rec.alts = best.rec.alts.filter(function (a) { return a !== best.alt; }).concat([best.orig]);
+    best.rec.flags.push('corrected');
+  }
 }
 
 // ---- 足し算の整合

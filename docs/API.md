@@ -141,8 +141,25 @@ const r = checkPayslip(payslipFromParsed(parsed, { prefecture: '東京', payDate
 - `others`: 名前を知らない「〜手当」「〜費」など `{ name, section: 'pay' | 'deduct' | null, amount, ... }`。支給・控除の区分がわかるものは、合計の確認に入れます。
 - `confidence`（0〜1）: 名前の一致の度合い × 名前と値の組み方 × 数字の読みやすさ。O→0 などを直した、桁区切りが崩れていた、項目名が 1 文字違った、などで下がります。
 - `flags`: `ocr-fix`（文字を数字に直した）・`grouping`（桁区切りの形が崩れている）・`period-as-comma`・`spaced`・`fuzzy-label`・`type-guess`（金額か時間かを推した）・`range`（ありそうにない値）・`duplicate`・`unknown-label`・`verified`（合っている足し算に入っている）・`mismatch`（合わない足し算に入っている）・`suspect`（読み違いの候補）。
+- `corrected`: 「225,0000」のように桁区切りの形から別の読み方（`alts`）があり、その欄だけを変えると足し算が合う（ほかの足し算も崩れない）読みが 1 つに決まったときに使った印。元の読みは `readAs` に残します。
 - `suspect` の欄には、候補が 1 つなら `suggestion`（合計が合う値）、複数なら `possible` を付けます。1 桁違い・隣の 2 桁の入れ替わりだけを読み違いの候補にします（項目が 1 つ読めなかったときの差と見分けるため、桁数の違いは数えません）。
 - 都道府県・働いた期間・年齢などは読み取りません。
+
+## 写真の前処理（core/image.js）
+
+写真を OCR に渡す前の下ごしらえです。依存なし・DOM なしで、画素の配列だけを扱います（Node でも動きます）。`core/index.js` からは export していません（取り込む側の互換のため）。必要なら `core/image.js` を直接読み込んでください。`index.html` には入っています。
+
+```js
+import { preprocessForOcr } from './core/image.js';
+const r = preprocessForOcr(imageData.data, width, height, { alsoGray: true });
+// r.data: 白黒（0 / 255）の Uint8ClampedArray、r.gray: ならした灰色（罫線は白）、r.width, r.height
+// r.info: { textHeight, skew（度）, scale, crop, threshold, width, height }
+```
+
+| 関数 | 説明 |
+|---|---|
+| `preprocessForOcr(rgba, w, h, opts)` | 灰色 → 照明のむらをならす → コントラストの正規化 → 二値化 → 文字の高さ・傾きの推定 → 傾きの補正と拡大・縮小 → 切り出し → 罫線の消去。`opts`: `targetHeight`（既定 36）、`maxPixels`（600 万）、`maxSkew`（8°）、`binarize`（`'otsu'` / `'adaptive'` / `false`）、`removeRules`、`alsoGray` |
+| `grayFromRGBA`・`resizeGray`・`flattenBackground`・`stretchContrast`・`otsuThreshold`・`adaptiveBinarize`・`connectedComponents`・`estimateTextHeight`・`estimateSkew`・`rotateScaleCrop`・`removeRuleLines` | 上の各段 |
 
 ## 収録している期間
 

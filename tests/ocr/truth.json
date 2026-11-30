@@ -1,0 +1,415 @@
+{
+ "t01-canvas-sans32": {
+  "file": "t01-canvas-sans32.png",
+  "set": "tune",
+  "note": "canvas に sans-serif 32px（公開版で試した例と同じ描き方）",
+  "truth": {
+   "fields": {
+    "base": 200000,
+    "overtimePay": 15000,
+    "gross": 225000,
+    "health": 10901,
+    "pension": 20130,
+    "employment": 1125,
+    "incomeTax": 4770,
+    "residentTax": 9000,
+    "totalDeductions": 45926,
+    "net": 179074
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 10000
+    }
+   ]
+  }
+ },
+ "t02-grid-gothic": {
+  "file": "t02-grid-gothic.png",
+  "set": "tune",
+  "note": "ゴシック 16px・格子の表・きれい",
+  "truth": {
+   "fields": {
+    "workDays": 20,
+    "regularHours": 120,
+    "overtimeHours": 10,
+    "lateNightHours": 8,
+    "hourlyWage": 1250,
+    "base": 150000,
+    "overtimePay": 15625,
+    "lateNightPay": 2000,
+    "gross": 177625,
+    "health": 9117,
+    "childSupport": 207,
+    "pension": 16470,
+    "employment": 888,
+    "incomeTax": 1960,
+    "totalDeductions": 28642,
+    "net": 148983
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 10000
+    }
+   ]
+  }
+ },
+ "t03-list-rot2": {
+  "file": "t03-list-rot2.png",
+  "set": "tune",
+  "note": "ゴシック 16px・一覧・傾き 2°・ぼかし 0.5px・紙の色",
+  "truth": {
+   "fields": {
+    "workDays": 21,
+    "overtimeHours": 70,
+    "holidayHours": 8,
+    "base": 210000,
+    "overtimePay": 120313,
+    "holidayPay": 14850,
+    "gross": 382163,
+    "health": 17856,
+    "care": 2916,
+    "childSupport": 414,
+    "pension": 32940,
+    "employment": 2102,
+    "incomeTax": 5250,
+    "residentTax": 12300,
+    "totalDeductions": 73778,
+    "net": 308385
+   },
+   "allowances": [
+    {
+     "kind": "other",
+     "amount": 10000
+    },
+    {
+     "kind": "housing",
+     "amount": 15000
+    },
+    {
+     "kind": "commute",
+     "amount": 12000
+    }
+   ]
+  }
+ },
+ "t04-twocol-mincho": {
+  "file": "t04-twocol-mincho.png",
+  "set": "tune",
+  "note": "明朝 14px・左右 2 列",
+  "truth": {
+   "fields": {
+    "base": 185000,
+    "overtimePay": 23125,
+    "lateNightPay": 3700,
+    "gross": 233825,
+    "health": 11880,
+    "pension": 21960,
+    "employment": 1169,
+    "incomeTax": 3270,
+    "residentTax": 7800,
+    "totalDeductions": 61079,
+    "net": 172746
+   },
+   "allowances": [
+    {
+     "kind": "other",
+     "amount": 5000
+    },
+    {
+     "kind": "commute",
+     "amount": 9000
+    }
+   ],
+   "others": [
+    {
+     "section": "pay",
+     "amount": 8000
+    },
+    {
+     "section": "deduct",
+     "amount": 15000
+    }
+   ]
+  }
+ },
+ "t05-mono-lowres": {
+  "file": "t05-mono-lowres.png",
+  "set": "tune",
+  "note": "等幅 13px・低解像度（0.75 倍）",
+  "truth": {
+   "fields": {
+    "workDays": 16,
+    "workHours": 64,
+    "hourlyWage": 1100,
+    "base": 70400,
+    "gross": 75200,
+    "employment": 376,
+    "incomeTax": 0,
+    "totalDeductions": 376,
+    "net": 74824
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 4800
+    }
+   ]
+  }
+ },
+ "t06-phone-list": {
+  "file": "t06-phone-list.jpg",
+  "set": "tune",
+  "note": "スマホの縦長写真風 1080×1920・暗い背景・傾き −4°・影・JPEG 55",
+  "truth": {
+   "fields": {
+    "workDays": 21,
+    "overtimeHours": 70,
+    "holidayHours": 8,
+    "base": 210000,
+    "overtimePay": 120313,
+    "holidayPay": 14850,
+    "gross": 382163,
+    "health": 17856,
+    "care": 2916,
+    "childSupport": 414,
+    "pension": 32940,
+    "employment": 2102,
+    "incomeTax": 5250,
+    "residentTax": 12300,
+    "totalDeductions": 73778,
+    "net": 308385
+   },
+   "allowances": [
+    {
+     "kind": "other",
+     "amount": 10000
+    },
+    {
+     "kind": "housing",
+     "amount": 15000
+    },
+    {
+     "kind": "commute",
+     "amount": 12000
+    }
+   ]
+  }
+ },
+ "t07-grid-shadow": {
+  "file": "t07-grid-shadow.png",
+  "set": "tune",
+  "note": "ゴシック 16px・格子の表・影（明るさのむら）・ぼかし 0.8px",
+  "truth": {
+   "fields": {
+    "workDays": 20,
+    "regularHours": 120,
+    "overtimeHours": 10,
+    "lateNightHours": 8,
+    "hourlyWage": 1250,
+    "base": 150000,
+    "overtimePay": 15625,
+    "lateNightPay": 2000,
+    "gross": 177625,
+    "health": 9117,
+    "childSupport": 207,
+    "pension": 16470,
+    "employment": 888,
+    "incomeTax": 1960,
+    "totalDeductions": 28642,
+    "net": 148983
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 10000
+    }
+   ]
+  }
+ },
+ "t08-list-jpeg30": {
+  "file": "t08-list-jpeg30.jpg",
+  "set": "tune",
+  "note": "ゴシック 20px・1 行ずつ・傾き 1°・JPEG 30",
+  "truth": {
+   "fields": {
+    "base": 200000,
+    "overtimePay": 15000,
+    "gross": 225000,
+    "health": 10901,
+    "pension": 20130,
+    "employment": 1125,
+    "incomeTax": 4770,
+    "residentTax": 9000,
+    "totalDeductions": 45926,
+    "net": 179074
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 10000
+    }
+   ]
+  }
+ },
+ "h01-canvas-mono28-rot3": {
+  "file": "h01-canvas-mono28-rot3.png",
+  "set": "holdout",
+  "note": "canvas に等幅 28px・傾き 3°",
+  "truth": {
+   "fields": {
+    "base": 200000,
+    "overtimePay": 15000,
+    "gross": 225000,
+    "health": 10901,
+    "pension": 20130,
+    "employment": 1125,
+    "incomeTax": 4770,
+    "residentTax": 9000,
+    "totalDeductions": 45926,
+    "net": 179074
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 10000
+    }
+   ]
+  }
+ },
+ "h02-list-mincho-rot-5": {
+  "file": "h02-list-mincho-rot-5.png",
+  "set": "holdout",
+  "note": "明朝 15px・一覧・傾き −5°・影・紙の色",
+  "truth": {
+   "fields": {
+    "workDays": 21,
+    "overtimeHours": 70,
+    "holidayHours": 8,
+    "base": 210000,
+    "overtimePay": 120313,
+    "holidayPay": 14850,
+    "gross": 382163,
+    "health": 17856,
+    "care": 2916,
+    "childSupport": 414,
+    "pension": 32940,
+    "employment": 2102,
+    "incomeTax": 5250,
+    "residentTax": 12300,
+    "totalDeductions": 73778,
+    "net": 308385
+   },
+   "allowances": [
+    {
+     "kind": "other",
+     "amount": 10000
+    },
+    {
+     "kind": "housing",
+     "amount": 15000
+    },
+    {
+     "kind": "commute",
+     "amount": 12000
+    }
+   ]
+  }
+ },
+ "h03-phone-grid": {
+  "file": "h03-phone-grid.jpg",
+  "set": "holdout",
+  "note": "スマホの縦長写真風 720×1280・格子の表・暗い背景・傾き 3°・JPEG 60",
+  "truth": {
+   "fields": {
+    "workDays": 20,
+    "regularHours": 120,
+    "overtimeHours": 10,
+    "lateNightHours": 8,
+    "hourlyWage": 1250,
+    "base": 150000,
+    "overtimePay": 15625,
+    "lateNightPay": 2000,
+    "gross": 177625,
+    "health": 9117,
+    "childSupport": 207,
+    "pension": 16470,
+    "employment": 888,
+    "incomeTax": 1960,
+    "totalDeductions": 28642,
+    "net": 148983
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 10000
+    }
+   ]
+  }
+ },
+ "h04-twocol-blur": {
+  "file": "h04-twocol-blur.png",
+  "set": "holdout",
+  "note": "ゴシック 13px・左右 2 列・ぼかし 1px・傾き 2.5°",
+  "truth": {
+   "fields": {
+    "base": 185000,
+    "overtimePay": 23125,
+    "lateNightPay": 3700,
+    "gross": 233825,
+    "health": 11880,
+    "pension": 21960,
+    "employment": 1169,
+    "incomeTax": 3270,
+    "residentTax": 7800,
+    "totalDeductions": 61079,
+    "net": 172746
+   },
+   "allowances": [
+    {
+     "kind": "other",
+     "amount": 5000
+    },
+    {
+     "kind": "commute",
+     "amount": 9000
+    }
+   ],
+   "others": [
+    {
+     "section": "pay",
+     "amount": 8000
+    },
+    {
+     "section": "deduct",
+     "amount": 15000
+    }
+   ]
+  }
+ },
+ "h05-list-uneven-jpeg": {
+  "file": "h05-list-uneven-jpeg.jpg",
+  "set": "holdout",
+  "note": "sans-serif 18px・一覧・強い明るさのむら・JPEG 45",
+  "truth": {
+   "fields": {
+    "workDays": 16,
+    "workHours": 64,
+    "hourlyWage": 1100,
+    "base": 70400,
+    "gross": 75200,
+    "employment": 376,
+    "incomeTax": 0,
+    "totalDeductions": 376,
+    "net": 74824
+   },
+   "allowances": [
+    {
+     "kind": "commute",
+     "amount": 4800
+    }
+   ]
+  }
+ }
+}
